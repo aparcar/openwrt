@@ -68,7 +68,7 @@ else ifneq ($(filter armv6% armv5%,$(HOST_ARCH)),)
   RUSTC_HOST_CPU:=arm
 endif
 RUSTC_HOST_ARCH:=$(RUSTC_HOST_CPU)-unknown-linux-$(RUSTC_HOST_SUFFIX)
-CARGO_HOME:=$(STAGING_DIR_HOSTPKG)/cargo
+CARGO_HOME:=$(TMP_DIR)/cargo
 
 ifeq ($(CONFIG_USE_MUSL),y)
   # Force linking of the SSP library for musl
