@@ -153,6 +153,7 @@ define Package/grub2/install
 endef
 
 define Package/grub2-efi/install
+	$(INSTALL_DIR) $(STAGING_DIR_IMAGE)/grub2
 	$(STAGING_DIR_HOST)/bin/grub-mkimage \
 		-d $(PKG_BUILD_DIR)/grub-core \
 		-p /boot/grub \
