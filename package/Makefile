@@ -12,6 +12,17 @@ include $(INCLUDE_DIR)/rootfs.mk
 
 -include $(TMP_DIR)/.packagedeps
 package-y += kernel/linux
+
+ifneq ($(CONFIG_SDK_DEVPKGS),)
+  # The packages a package depends on are not built if they have development
+  # packages, these are installed instead (include/package-dev.mk). Host
+  # builds and sources without development packages, like the toolchain,
+  # are still built.
+  devpkg_keep_dep = $(if $(or $(filter %/host/compile,$(1)),$(if $(Source/$(notdir $(1:%/compile=%))/devpkg),,1)),$(1))
+  $(foreach dir,$(sort $(package-) $(package-y) $(package-m)), \
+    $(eval $(curdir)/$(dir)/compile := $(foreach dep,$($(curdir)/$(dir)/compile),$(call devpkg_keep_dep,$(dep)))))
+endif
+
 $(curdir)/autoremove:=1
 $(curdir)/builddirs:=$(sort $(package-) $(package-y) $(package-m))
 $(curdir)/builddirs-default:=. $(sort $(package-y) $(package-m))

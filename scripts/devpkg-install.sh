@@ -10,7 +10,9 @@
 # A repository is a directory holding packages.adb or the URL of one. The
 # development packages depend on the packages of their source, so the
 # repositories of these are needed as well. The environment variables APK
-# (the apk binary) and ARCH (the package architecture) must be set.
+# (the apk binary) and ARCH (the package architecture) must be set. If
+# KEYS_DIR is set, packages must be signed by one of the keys in it,
+# otherwise they are not checked.
 
 set -e
 
@@ -32,7 +34,13 @@ REPOS=()
 while [ $# -gt 0 ] && [ "$1" != "--" ]; do
 	case "$1" in
 	*://*) REPOS+=(--repository "${1%/packages.adb}/packages.adb") ;;
-	*) REPOS+=(--repository "$(cd "$1" && pwd)/packages.adb") ;;
+	*)
+		[ -f "$1/packages.adb" ] || {
+			echo "$0: no packages.adb in repository $1" >&2
+			exit 1
+		}
+		REPOS+=(--repository "$(cd "$1" && pwd)/packages.adb")
+		;;
 	esac
 	shift
 done
@@ -42,7 +50,6 @@ done
 APK_ARGS=(
 	--root "$STAGING"
 	--arch "$ARCH"
-	--allow-untrusted
 	--no-scripts
 	--no-cache
 	--no-interactive
@@ -50,15 +57,19 @@ APK_ARGS=(
 	--force-overwrite
 )
 [ "$(id -u)" = 0 ] || APK_ARGS+=(--usermode)
+if [ -n "$KEYS_DIR" ]; then
+	APK_ARGS+=(--keys-dir "$KEYS_DIR")
+else
+	APK_ARGS+=(--allow-untrusted)
+fi
 
 mkdir -p "$STAGING"
-if [ ! -d "$STAGING/lib/apk/db" ]; then
-	"$APK" "${APK_ARGS[@]}" add --initdb
-	# <source>-dev-sdk packages, with the tools for the build host and the
-	# unstripped libraries, are only installed where this marker is
-	# installed (install-if)
+[ -d "$STAGING/lib/apk/db" ] || "$APK" "${APK_ARGS[@]}" add --initdb
+# <source>-dev-sdk packages, with the tools for the build host and the
+# unstripped libraries, are only installed where this marker is installed
+# (install-if)
+grep -qs "^$SDK_MARKER\(=\|\$\)" "$STAGING/etc/apk/world" || \
 	"$APK" "${APK_ARGS[@]}" add --force-non-repository --virtual "$SDK_MARKER"
-fi
 
 "$APK" "${APK_ARGS[@]}" "${REPOS[@]}" add "$@"
 
