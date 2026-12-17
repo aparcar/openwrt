@@ -362,7 +362,9 @@ endif
         compile: $(STAGING_DIR_ROOT)/stamp/.$(1)_installed
         ifneq ($(CONFIG_DEVPKGS),)
           DEVPKG_RUNTIME += $(1):$(1)$$(ABIV_$(1))=$(VERSION)
-          $$(DEVPKG_FILE): $(PKG_BUILD_DIR)/.pkgdir/$(1).installed
+          DEVPKG_PKGINFO += $(1) $(call SanitizeProvides,$(1),$(PROVIDES))
+          $$(DEVPKG_FILE): $(PKG_BUILD_DIR)/.pkgdir/$(1).installed \
+            $(PKG_INFO_DIR)/$(1).provides $(STAGING_DIR_ROOT)/stamp/.$(1)_installed
         endif
       else
         $(if $(CONFIG_PACKAGE_$(1)),$$(info WARNING: skipping $(1) -- package not selected))

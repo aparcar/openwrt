@@ -18,10 +18,12 @@
 #                     scripts/package-metadata.pl).
 # <source>-dev-sdk    what only the SDK needs: the files staged below
 #                     $(STAGING_DIR)/host, tools that run on the build host,
-#                     and the unstripped copies of the files left out of
+#                     the unstripped copies of the files left out of
 #                     <source>-dev, as the linker cannot use sstripped
-#                     libraries. It replaces the packages that ship these
-#                     files. Only created if there are any, installed with
+#                     libraries, and the $(PKG_INFO_DIR) files of these
+#                     packages (provided libraries, ABI version) that
+#                     packaging the packages depending on them needs. It
+#                     replaces the packages that ship these files. Only created if there are any, installed with
 #                     <source>-dev where the package $(DEVPKG_SDK_MARKER) is
 #                     installed (install-if), so never on a device.
 #
@@ -56,8 +58,9 @@ DEVPKG_SDK_PROVIDES = $(strip \
 	$(if $(BUILD_VARIANT),$(DEVPKG_SRCNAME)-dev-sdk=$(DEVPKG_VERSION)))
 
 # <binary package>:<apk dependency> of the packages of this source that are
-# built, added by BuildTarget/ipkg
+# built and their names with what they provide, added by BuildTarget/ipkg
 DEVPKG_RUNTIME :=
+DEVPKG_PKGINFO :=
 
 # 1: tree, 2: package name
 define DevPackage/Relocate
@@ -127,6 +130,13 @@ define Build/DevPackage
 			echo "$$$${spec#*:}"; \
 		done; \
 	done | sort -u > $(DEVPKG_TMP_DIR)/runtime
+	mkdir -p $(DEVPKG_TMP_DIR)/sdk/$(patsubst $(STAGING_DIR)/%,%,$(PKG_INFO_DIR))
+	for name in $$(DEVPKG_PKGINFO); do \
+		for file in $(PKG_INFO_DIR)/$$$$name.provides $(PKG_INFO_DIR)/$$$$name.version; do \
+			[ ! -f "$$$$file" ] || \
+				cp "$$$$file" $(DEVPKG_TMP_DIR)/sdk/$(patsubst $(STAGING_DIR)/%,%,$(PKG_INFO_DIR))/; \
+		done; \
+	done
 	find $(DEVPKG_TMP_DIR)/target $(DEVPKG_TMP_DIR)/sdk -mindepth 1 -depth -type d -empty -delete
 	$(call DevPackage/Relocate,$(DEVPKG_TMP_DIR)/target,$(DEVPKG_NAME))
 	$(call DevPackage/Relocate,$(DEVPKG_TMP_DIR)/sdk,$(DEVPKG_SDK_NAME))
@@ -156,3 +166,52 @@ define Build/DevPackage
 
   $(_pkg_target)compile: $(DEVPKG_FILE)
 endef
+
+# Building in the SDK with development packages
+#
+# With CONFIG_SDK_DEVPKGS the SDK does not build the packages a package
+# depends on that have development packages (package/Makefile drops these
+# build dependencies), it installs their development packages,
+# Source/<source>/devdepends, and what these depend on from
+# CONFIG_SDK_DEVPKGS_REPOS to $(STAGING_DIR). A repository is the URL or the
+# directory of a packages.adb, a relative directory is relative to $(TOPDIR).
+# Without any, the repositories of this release on $(VERSION_REPO) are used.
+#
+# This happens while the Makefile of the package is read, as it uses what is
+# installed ($(PKG_INFO_DIR)/*.version for ABI versions): the stamp is an
+# included makefile, so make creates it, then reads the Makefile again.
+
+ifneq ($(CONFIG_SDK_DEVPKGS),)
+  ifeq ($(origin VERSION_REPO),undefined)
+    include $(INCLUDE_DIR)/version.mk
+  endif
+endif
+
+DEVPKG_SDK_REPOS_DEFAULT = \
+	$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
+	$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed))
+DEVPKG_SDK_REPOS = $(strip $(or \
+	$(foreach repo,$(call qstrip,$(CONFIG_SDK_DEVPKGS_REPOS)), \
+		$(if $(or $(findstring ://,$(repo)),$(filter /%,$(repo))),$(repo),$(TOPDIR)/$(repo))), \
+	$(DEVPKG_SDK_REPOS_DEFAULT)))
+DEVPKG_SDK_KEYS = $(call qstrip,$(CONFIG_SDK_DEVPKGS_KEYS))
+DEVPKG_SDK_STAMP = $(STAGING_DIR)/stamp/.$(DEVPKG_SRCNAME)$(if $(BUILD_VARIANT),.$(BUILD_VARIANT))_devdeps_$(shell \
+	echo '$(DEVPKG_DEPENDS) $(DEVPKG_SDK_REPOS)' | $(MKHASH) md5 | cut -c1-8)
+
+ifneq ($(CONFIG_SDK_DEVPKGS),)
+ifeq ($(DUMP),)
+ifneq ($(filter prepare configure compile,$(MAKECMDGOALS)),)
+$(DEVPKG_SDK_STAMP):
+	$(call locked, \
+		APK=$(STAGING_DIR_HOST)/bin/apk ARCH=$(ARCH_PACKAGES) \
+		$(if $(DEVPKG_SDK_KEYS),KEYS_DIR=$(if $(filter /%,$(DEVPKG_SDK_KEYS)),$(DEVPKG_SDK_KEYS),$(TOPDIR)/$(DEVPKG_SDK_KEYS))) \
+		$(SCRIPT_DIR)/devpkg-install.sh $(STAGING_DIR) $(TOPDIR) \
+			$(DEVPKG_SDK_REPOS) -- $(DEVPKG_DEPENDS), \
+		devpkg-install)
+	mkdir -p $(STAGING_DIR)/stamp
+	touch $@
+
+include $(DEVPKG_SDK_STAMP)
+endif
+endif
+endif

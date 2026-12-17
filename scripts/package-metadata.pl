@@ -665,7 +665,12 @@ sub gen_package_auxiliary() {
 	parse_package_metadata($ARGV[0]) or exit 1;
 	foreach my $srcname (sort {uc($a) cmp uc($b)} keys %srcpackage) {
 		my $src = $srcpackage{$srcname};
+		# what a source needs to build, its development package depends
+		# on it and the SDK installs it with CONFIG_SDK_DEVPKGS
+		my @devdeps = src_dev_depends($src);
+		print "Source/$srcname/devdepends = @devdeps\n";
 		next unless $src->{hasdev};
+		print "Source/$srcname/devpkg = 1\n";
 		# development packages are named <source>-dev, or
 		# <source>-<variant>-dev, so no other package may have these names
 		my %variants = map { $_->{variant} ? ($_->{variant} => 1) : () } @{$src->{packages}};
@@ -674,8 +679,6 @@ sub gen_package_auxiliary() {
 			warn sprintf "WARNING: Makefile '%s' has a package named '%s', this is the name of the development package of '%s'\n",
 				$package{$devname}{src}{makefile}, $devname, $srcname;
 		}
-		my @devdeps = src_dev_depends($src);
-		print "Source/$srcname/devdepends = @devdeps\n";
 		# development packages go to the repository of their source
 		my ($repo) = map { $_->{repository} || () } @{$src->{packages}};
 		next unless $repo;

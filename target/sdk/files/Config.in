@@ -36,6 +36,39 @@ menu "Global build settings"
 		  source package stages for other packages to build against
 		  (Build/InstallDev), see include/package-dev.mk.
 
+	config SDK_DEVPKGS
+		bool "Install dependencies as development packages"
+		depends on USE_APK
+		default n
+		help
+		  Do not build the packages a package depends on, install
+		  their development packages (<source>-dev) from the
+		  repositories below to the staging directory instead.
+		  They replace what a dependency built in this SDK staged,
+		  to use your own build of a dependency create development
+		  packages and give their repository.
+
+	config SDK_DEVPKGS_REPOS
+		string "Repositories of development packages"
+		depends on SDK_DEVPKGS
+		default ""
+		help
+		  Space separated list of repositories, the URL of a
+		  repository (the directory of its packages.adb) or a local
+		  directory with a packages.adb, relative to the SDK or
+		  absolute. Give the repositories of the packages the
+		  development packages depend on as well. Empty means the
+		  repositories of this release on the download server.
+
+	config SDK_DEVPKGS_KEYS
+		string "Directory of the keys of the repositories"
+		depends on SDK_DEVPKGS
+		default ""
+		help
+		  Packages must be signed by one of the apk public keys in this
+		  directory, relative to the SDK or absolute. Empty means
+		  packages are installed without checking their signature.
+
 	comment "General build options"
 
 	config BUILD_PATENTED
