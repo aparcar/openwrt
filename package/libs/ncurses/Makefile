@@ -26,6 +26,7 @@ PKG_INSTALL:=1
 PKG_BUILD_PARALLEL:=1
 
 PKG_BUILD_DEPENDS:=ncurses/host
+PKG_DEV_PROVIDES:=libncurses-dev
 
 include $(INCLUDE_DIR)/package.mk
 include $(INCLUDE_DIR)/host-build.mk
@@ -45,14 +46,6 @@ define Package/libncurses
   PROVIDES:=libncursesw
   DEPENDS:= +terminfo
   ABI_VERSION:=6
-endef
-
-define Package/libncurses-dev
-  SECTION:=devel
-  CATEGORY:=Development
-  SUBMENU:=Libraries
-  DEPENDS:=zlib
-  TITLE:=Development files for the ncurses library
 endef
 
 define Package/libncurses/config
@@ -168,17 +161,6 @@ define Package/libncurses/install
 	done
 endef
 
-define Package/libncurses-dev/install
-	$(INSTALL_DIR) $(1)/usr/bin
-	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/bin/* $(1)/usr/bin/
-	$(INSTALL_DIR) $(1)/usr/include
-	$(CP) $(PKG_INSTALL_DIR)/usr/include/*.h $(1)/usr/include/
-	$(INSTALL_DIR) $(1)/usr/lib
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/*.a $(1)/usr/lib/
-	$(INSTALL_DIR) $(1)/usr/lib/pkgconfig
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/pkgconfig/*.pc $(1)/usr/lib/pkgconfig/
-endef
-
 define Build/InstallDev
 	$(CP) $(PKG_INSTALL_DIR)/* $(1)
 	for lib in ncurses panel menu form; do \
@@ -205,4 +187,3 @@ endef
 $(eval $(call HostBuild))
 $(eval $(call BuildPackage,terminfo))
 $(eval $(call BuildPackage,libncurses))
-$(eval $(call BuildPackage,libncurses-dev))
