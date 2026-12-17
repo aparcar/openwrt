@@ -183,6 +183,7 @@ include $(INCLUDE_DIR)/package-defaults.mk
 include $(INCLUDE_DIR)/package-dumpinfo.mk
 include $(INCLUDE_DIR)/package-pack.mk
 include $(INCLUDE_DIR)/package-bin.mk
+include $(INCLUDE_DIR)/package-dev.mk
 include $(INCLUDE_DIR)/autotools.mk
 
 _pkg_target:=$(if $(QUILT),,.)
@@ -321,6 +322,9 @@ define Build/CoreTargets
 
   ifdef Build/InstallDev
     $(_pkg_target)compile: $(STAMP_INSTALLED)
+    ifneq ($(CONFIG_DEVPKGS),)
+      $(Build/DevPackage)
+    endif
   endif
 
   $(_pkg_target)prepare: $(STAMP_PREPARED)

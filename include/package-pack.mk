@@ -360,6 +360,10 @@ endif
         $(_pkg_target)compile: $$(PACK_$(1)) $(PKG_INFO_DIR)/$(1).provides $(PKG_BUILD_DIR)/.pkgdir/$(1).installed
         prepare-package-install: $$(PACK_$(1))
         compile: $(STAGING_DIR_ROOT)/stamp/.$(1)_installed
+        ifneq ($(CONFIG_DEVPKGS),)
+          DEVPKG_RUNTIME += $(1):$(1)$$(ABIV_$(1))=$(VERSION)
+          $$(DEVPKG_FILE): $(PKG_BUILD_DIR)/.pkgdir/$(1).installed
+        endif
       else
         $(if $(CONFIG_PACKAGE_$(1)),$$(info WARNING: skipping $(1) -- package not selected))
       endif
