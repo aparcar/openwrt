@@ -31,21 +31,6 @@ define Package/libxml2/description
  A library for manipulating XML and HTML resources.
 endef
 
-define Package/libxml2-dev
-  SECTION:=devel
-  CATEGORY:=Development
-  SUBMENU:=Libraries
-  TITLE:=Development files for libxml2
-  URL:=https://gitlab.gnome.org/GNOME/libxml2
-  DEPENDS:=+libxml2
-endef
-
-define Package/libxml2-dev/description
-  A library for manipulating XML and HTML resources.
-
-  This package contains the headers and xml2-config binary.
-endef
-
 define Package/libxml2-utils
   SECTION:=utils
   CATEGORY:=Utilities
@@ -110,22 +95,6 @@ define Package/libxml2/install
 	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libxml2.so.* $(1)/usr/lib/
 endef
 
-define Package/libxml2-dev/install
-	$(INSTALL_DIR) $(1)/usr/bin
-	$(CP) $(PKG_INSTALL_DIR)/usr/bin/xml2-config $(1)/usr/bin/
-	$(SED) "s,$(STAGING_DIR),,g" $(1)/usr/bin/xml2-config
-
-	$(INSTALL_DIR) $(1)/usr/include/
-	$(CP) $(PKG_INSTALL_DIR)/usr/include/* $(1)/usr/include/
-
-	$(INSTALL_DIR) $(1)/usr/lib
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libxml2.so $(1)/usr/lib/
-
-	$(INSTALL_DIR) $(1)/usr/lib/{cmake,pkgconfig}
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/{cmake,pkgconfig} $(1)/usr/lib/
-	$(SED) "s,$(STAGING_DIR),,g" $(1)/usr/lib/pkgconfig/*.pc
-endef
-
 define Package/libxml2-utils/install
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(CP) $(PKG_INSTALL_DIR)/usr/bin/xmllint $(1)/usr/bin/
@@ -134,5 +103,4 @@ endef
 
 $(eval $(call HostBuild))
 $(eval $(call BuildPackage,libxml2))
-$(eval $(call BuildPackage,libxml2-dev))
 $(eval $(call BuildPackage,libxml2-utils))
