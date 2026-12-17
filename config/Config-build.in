@@ -73,6 +73,21 @@ menu "Global build settings"
 		bool "Use APK instead of OPKG to build distribution"
 		default y
 
+	config DEVPKGS
+		bool "Create development packages"
+		depends on USE_APK
+		default n
+		help
+		  For every source package that stages files for other
+		  packages to build against (Build/InstallDev), create a
+		  development package <source>-dev holding these files, its
+		  dependencies are the development packages of the build
+		  dependencies. They are stored next to the other packages of
+		  the source and can be installed on a device as well as to
+		  the staging directory of the SDK. What only the SDK needs,
+		  tools for the build host and unstripped libraries, goes to
+		  <source>-dev-sdk.
+
 	config SIGN_EACH_PACKAGE
 		bool "Cryptographically sign each package .apk file"
 		depends on USE_APK

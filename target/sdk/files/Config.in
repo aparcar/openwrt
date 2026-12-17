@@ -27,6 +27,15 @@ menu "Global build settings"
 		  --allow-untrusted when installing self-compiled packages to a
 		  firmware compiled by the same buildhost as public key matches.
 
+	config DEVPKGS
+		bool "Create development packages"
+		depends on USE_APK
+		default n
+		help
+		  Create a development package <source>-dev of the files every
+		  source package stages for other packages to build against
+		  (Build/InstallDev), see include/package-dev.mk.
+
 	comment "General build options"
 
 	config BUILD_PATENTED

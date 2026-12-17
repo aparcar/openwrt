@@ -802,8 +802,87 @@ sub gen_package_source() {
 	}
 }
 
+# Dependencies of the development package of a source package: the
+# development packages of every target source package it needs to build,
+# that is the sources behind the runtime dependencies of its binary
+# packages plus its (non-host) build dependencies. Only sources that stage
+# files (define Build/InstallDev) have a development package.
+sub src_dev_depends($) {
+	my $src = shift;
+	my %devdeps;
+
+	foreach my $pkg (@{$src->{packages}}) {
+		# work on copies, the metadata is still used by the caller
+		foreach my $depspec (@{$pkg->{depends}}) {
+			my $dep = $depspec;
+			next if ($dep =~ /@/);
+
+			my $condition;
+
+			$dep =~ s/\+//g;
+			if ($dep =~ /^(.+):(.+)/) {
+				$condition = $1;
+				$dep = $2;
+			}
+
+			my $vpkg_dep = $vpackage{$dep} or next;
+			my @vdeps = grep { $src->{name} ne $_->{src}{name} && $_->{src}{hasdev} } @{$vpkg_dep};
+
+			foreach my $vdep (@vdeps) {
+				my $depstr = "$vdep->{src}{name}-dev";
+				if (@{$vpkg_dep} > 1) {
+					$depstr = sprintf '$(if $(CONFIG_PACKAGE_%s),%s)', $vdep->{name}, $depstr;
+				}
+				my $depline = get_conditional_dep($condition, $depstr);
+				$devdeps{$depline}++ if $depline;
+			}
+		}
+	}
+
+	foreach my $depspec (@{$src->{builddepends} || []}) {
+		my $dep = $depspec;
+		my $condition;
+
+		if ($dep =~ /^(.+):(.+)/) {
+			$condition = $1;
+			$dep = $2;
+		}
+		# host builds and other build types are not part of the target staging
+		next if $dep =~ /\//;
+		next if $dep eq $src->{name};
+
+		my $src_dep = $srcpackage{$dep};
+		next unless $src_dep && $src_dep->{hasdev};
+
+		my $depline = get_conditional_dep($condition, "$src_dep->{name}-dev");
+		$devdeps{$depline}++ if $depline;
+	}
+
+	return sort keys %devdeps;
+}
+
 sub gen_package_auxiliary() {
 	parse_package_metadata($ARGV[0]) or exit 1;
+	foreach my $srcname (sort {uc($a) cmp uc($b)} keys %srcpackage) {
+		my $src = $srcpackage{$srcname};
+		next unless $src->{hasdev};
+		# development packages are named <source>-dev, or
+		# <source>-<variant>-dev, so no other package may have these names
+		my %variants = map { $_->{variant} ? ($_->{variant} => 1) : () } @{$src->{packages}};
+		foreach my $devname (map { ("$_-dev", "$_-dev-sdk") } $srcname, map { "$srcname-$_" } sort keys %variants) {
+			next unless $package{$devname};
+			warn sprintf "WARNING: Makefile '%s' has a package named '%s', this is the name of the development package of '%s'\n",
+				$package{$devname}{src}{makefile}, $devname, $srcname;
+		}
+		my @devdeps = src_dev_depends($src);
+		print "Source/$srcname/devdepends = @devdeps\n";
+		# development packages go to the repository of their source
+		my ($repo) = map { $_->{repository} || () } @{$src->{packages}};
+		next unless $repo;
+		foreach my $devname (map { ("$_-dev", "$_-dev-sdk") } $srcname, map { "$srcname-$_" } sort keys %variants) {
+			print "Package/$devname/subdir = $repo\n";
+		}
+	}
 	foreach my $name (sort {uc($a) cmp uc($b)} keys %package) {
 		my $pkg = $package{$name};
 		if ($pkg->{name} && $pkg->{repository}) {
