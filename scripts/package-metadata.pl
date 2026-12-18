@@ -354,6 +354,11 @@ sub kconfig_owner_collect($$$$) {
 	foreach my $pattern (kconfig_sources($text)) {
 		# This file is the output of this script.
 		next if $pattern eq 'tmp/.config-package.in';
+		# In an SDK, target/sdk/convert-config.pl wrote this file from the
+		# config of the tree that built the SDK. It sets the symbols of
+		# the packages of that tree, and these are not symbols of the core.
+		# (target/sdk/files/Config.in; the tree has config/Config-build.in)
+		next if $pattern eq 'Config-build.in';
 
 		# A path is relative to the tree, or to the file that names it.
 		my @files = glob($pattern);
