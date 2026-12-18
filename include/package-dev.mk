@@ -111,7 +111,7 @@ define DevPackage/Pack
 	  $(if $(strip $(6)),--info "provides:$(strip $(6))") \
 	  $(7) \
 	  --files "$(1)" \
-	  $(if $(CONFIG_SIGN_EACH_PACKAGE),--sign $(BUILD_KEY_APK_SEC),) \
+	  $(if $(CONFIG_SIGN_EACH_PACKAGE),$(if $(CONFIG_PKG_BUILD_SANDBOX),,--sign $(BUILD_KEY_APK_SEC)),) \
 	  --output "$(3)"
 endef
 

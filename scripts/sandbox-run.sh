@@ -177,6 +177,13 @@ names_list() {
 	[ "$SB_SUBDIR" != package/kernel/linux ] ||
 		printf '%s\n' "apk kernel" "info kernel" "pkg kernel" "info kernel-any" >> "$priv/names.tmp"
 
+	# The development packages of the source (include/package-dev.mk).
+	local src="${SB_SUBDIR##*/}" dev
+	for dev in "$src" ${SB_VARIANT:+"$src-$SB_VARIANT"}; do
+		[ "$dev" != "$src-__default" ] || continue
+		printf 'apk %s\n' "$dev-dev" "$dev-dev-sdk" >> "$priv/names.tmp"
+	done
+
 	sort -u "$priv/names.tmp" > "$priv/names"
 	rm -f "$priv/names.tmp"
 }
