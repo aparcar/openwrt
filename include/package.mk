@@ -422,6 +422,7 @@ install: compile
 
 force-clean-build: FORCE
 	rm -rf $(PKG_BUILD_DIR)
+	$(if $(CONFIG_DEVPKGS_REUSE),rm -f $(DEVPKG_REUSE_DIR).*.mk)
 
 clean-build: $(if $(wildcard $(PKG_BUILD_DIR)/.autoremove),force-clean-build)
 

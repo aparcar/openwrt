@@ -281,7 +281,9 @@ endif
 #
 # The lookup happens while the Makefile is read, like the installation of
 # development packages in the SDK: its result is an included makefile. In
-# the sandbox, it happens in the download step, the one with network.
+# the sandbox, it happens in the download step, the one with network. The
+# result stays until the build directory is cleaned, so that a package
+# that the repositories get later is used after "make package/<name>/clean".
 
 DEVPKG_REUSE_DIR = $(BUILD_DIR)/.devpkg-reuse/$(DEVPKG_SRCNAME)$(if $(BUILD_VARIANT),.$(BUILD_VARIANT))
 DEVPKG_REUSE_STAMP = $(DEVPKG_REUSE_DIR).$(DEVPKG_INPUT_HASH).mk
