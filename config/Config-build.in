@@ -137,12 +137,13 @@ menu "Global build settings"
 		bool "Build each package in a sandbox (EXPERIMENTAL)"
 		depends on USE_APK
 		depends on !CCACHE
+		select DEVPKGS
 		default n
 		help
 		  Run the build of each package in a sandbox without network. The
 		  sandbox holds the toolchain, the host tools and the build files of
-		  the declared build dependencies of the package. The build system
-		  installs these build files from dev packages with apk.
+		  the declared build dependencies of the package, from their
+		  development packages <source>-dev.
 
 		  A package can then use only what it declares, and it can change
 		  only its own build and its own output.

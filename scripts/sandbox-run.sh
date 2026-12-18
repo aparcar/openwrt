@@ -34,6 +34,9 @@
 #          the checks and the export are the same for both ways. A text file
 #          or a symlink that holds the path of a copy gets the real path in
 #          the upper layer, and the path of the copy in the copy.
+#
+# The dev package of a target build is its development package <source>-dev
+# (include/package-dev.mk), see dev_package_take.
 
 set -e -o pipefail
 
@@ -473,11 +476,16 @@ store_dir() {
 	if [ ! -d "$dir" ]; then
 		rm -rf "$dir.$$"
 		mkdir -p "$dir.$$"
-		"$apk" extract --allow-untrusted --destination "$dir.$$" "$repo/$name.apk" \
-			> "$priv/deps.log" 2>&1 || {
-				cat "$priv/deps.log" >&2
-				fail "apk failed to unpack the dev package $name"
-			}
+		if [ -f "$repo/$name.devpkg" ]; then
+			devpkg_unpack "$repo/$name.apk" "$(cat "$repo/$name.devpkg")" "$dir.$$" \
+				"$SB_STAGING_DIR"
+		else
+			"$apk" extract --allow-untrusted --destination "$dir.$$" "$repo/$name.apk" \
+				> "$priv/deps.log" 2>&1 || {
+					cat "$priv/deps.log" >&2
+					fail "apk failed to unpack the dev package $name"
+				}
+		fi
 		mv -T "$dir.$$" "$dir" 2>/dev/null || rm -rf "$dir.$$"
 	fi
 	echo "$dir"
@@ -1119,6 +1127,136 @@ dev_package_create() {
 			cat "$priv/dev.log" >&2
 			fail "apk failed to create the dev package"
 		}
+}
+
+# The name of the development package of a target build, as
+# include/package-dev.mk names it
+devpkg_name() {
+	local src="${SB_SUBDIR##*/}"
+
+	case "$target" in host-*) return 1 ;; esac
+	if [ -n "$SB_VARIANT" ] && [ "$SB_VARIANT" != __default ]; then
+		echo "$src-$SB_VARIANT-dev"
+	else
+		echo "$src-dev"
+	fi
+}
+
+# Unpack a development package into the layout of a dev package of the
+# sandbox: below target/, with the files for the SDK at their place and the
+# paths of the staging directory and the tree in the files.
+# 1: package file, 2: package name, 3: destination, 4: staging directory
+devpkg_unpack() {
+	local file="$1" name="$2" dest="$3" staging="$4"
+	local sdk="usr/share/devpkg/sdk/$name" unpacked="$3.unpacked" path
+
+	rm -rf "$dest" "$unpacked"
+	mkdir -p "$dest/target" "$unpacked"
+	"$apk" extract --allow-untrusted --destination "$unpacked" "$file" \
+		> "$priv/deps.log" 2>&1 || {
+			cat "$priv/deps.log" >&2
+			fail "apk failed to unpack the development package $name"
+		}
+	tar -C "$unpacked" --exclude=./usr/share/devpkg/sdk --exclude=./usr/share/devpkg/\*.relocate \
+		-cf - . | tar -C "$dest/target" -xf -
+	[ ! -d "$unpacked/$sdk" ] ||
+		tar -C "$unpacked/$sdk" -cf - . | tar -C "$dest/target" -xf -
+	[ ! -f "$unpacked/usr/share/devpkg/$name.relocate" ] ||
+		while read -r path; do
+			case "$path" in
+			"$sdk"/*) path="${path#"$sdk"/}" ;;
+			usr/share/devpkg/*.relocate) continue ;;
+			esac
+			path="$dest/target/$path"
+			[ -f "$path" ] || continue
+			touch -r "$path" "$unpacked.time"
+			sed -i -e "s|@OPENWRT_STAGING_DIR@|$staging|g" \
+				-e "s|@OPENWRT_TOPDIR@|$SB_TOPDIR|g" "$path"
+			touch -r "$unpacked.time" "$path"
+		done < "$unpacked/usr/share/devpkg/$name.relocate"
+	rm -rf "$unpacked" "$unpacked.time"
+	find "$dest/target" -mindepth 1 -depth -type d -empty -delete
+}
+
+# The build files of a tree for a comparison: type, mode, and content or
+# target. Not the copy of the runtime files in root-*, the image files and
+# the version files of the base system (staging_path_check).
+# 1: tree
+tree_content() {
+	(
+		cd "$1"
+		find . \( -path './root-*' -o -path ./image -o -regex '\./[^/]*\.version' \) -prune -o -type f -print0 |
+			xargs -0 -r sha256sum | sed 's/^\([0-9a-f]*\)  \(.*\)/\2\tsha256 \1/'
+		find . \( -path './root-*' -o -path ./image -o -regex '\./[^/]*\.version' \) -prune -o \
+			\( -type f -printf '%p\tmode %m\n' \) -o \
+			\( -type l -printf '%p\tlink %l\n' \) -o \
+			\( ! -type d -printf '%p\ttype %y\n' \)
+	) | LC_ALL=C sort
+}
+
+# The dev package of a target build is its development package <source>-dev,
+# that the build put in bin (include/package-dev.mk). It must hold the files
+# that the build staged, as its consumers get these files from it: a file
+# that a build stages but does not pack is a violation. The copy of the
+# runtime files in root-*, the image files and the version files of the core
+# packages are only for the image build and the package index, which read
+# them from the real staging directory.
+# A host build has no development package, and nothing outside of the
+# sandbox knows which files it installed: its dev package is packed here.
+# 1: tree
+dev_package_take() {
+	local tree="$1" name file first='' line path
+
+	rm -f "$priv/dev.devpkg"
+	if ! name="$(devpkg_name)"; then
+		dev_package_create "$tree"
+		return
+	fi
+
+	while read -r file; do
+		violation "a target build installed a host file: hostpkg/${file#./}"
+	done < <(cd "$tree/hostpkg" && find . ! -type d)
+	tree_content "$tree/target" > "$priv/devpkg.want"
+	# A package that the build wrote again with the same content is only
+	# in bin, maybe next to older versions.
+	for file in $({
+		find "$priv/bin" -type f -name "$name-[0-9]*.apk"
+		find "$bin_dir" -type f -name "$name-[0-9]*.apk"
+	} 2>/dev/null); do
+		devpkg_unpack "$file" "$name" "$priv/devpkg.tree" "$SB_STAGING_DIR"
+		tree_content "$priv/devpkg.tree/target" > "$priv/devpkg.have"
+		rm -rf "$priv/devpkg.tree"
+		if cmp -s "$priv/devpkg.want" "$priv/devpkg.have"; then
+			cp "$file" "$priv/dev.apk"
+			echo "$name" > "$priv/dev.devpkg"
+			rm -f "$priv/devpkg.want" "$priv/devpkg.have" "$priv/devpkg.first"
+			return 0
+		fi
+		[ -n "$first" ] || { first="$file"; cp "$priv/devpkg.have" "$priv/devpkg.first"; }
+	done
+
+	if [ -z "$first" ]; then
+		violation "staged build files, but there is no development package $name in bin"
+	else
+		while read -r line path; do
+			if grep -qF "$path	" "$priv/devpkg.want" && grep -qF "$path	" "$priv/devpkg.first"; then
+				violation "$name holds another version of the staged file ${path#./}"
+			elif [ "$line" = ">" ]; then
+				violation "$name holds a file that the build did not stage: ${path#./}"
+			else
+				violation "staged a file that is not in $name: ${path#./}"
+			fi
+		done < <({ diff "$priv/devpkg.want" "$priv/devpkg.first" || true; } |
+			sed -n 's/^\([<>]\) \([^\t]*\)\t.*/\1 \2/p' | LC_ALL=C sort -u -k2,2)
+	fi
+	rm -f "$priv/devpkg.want" "$priv/devpkg.have" "$priv/devpkg.first"
+}
+
+# The list of the files of the dev package and its interface hash
+# 1: tree
+dev_files_list() {
+	local tree="$1"
+
 	(
 		cd "$tree"
 		find . -type f -print0 | xargs -0 -r sha256sum | sed 's/  / /'
@@ -1312,8 +1450,13 @@ staging_export() {
 	touch "$priv/export.list"
 
 	[ "$violations" = 0 ] || fail "the build files of the package break the rules, see $SB_DIR/violations.log"
-	dev_package_create "$tree"
-	sha256sum < "$priv/dev.apk" > "$priv/dev.sha256"
+	# After a clean, the package has no build files and no dev package.
+	if [ -n "$(ls -A "$tree/target")$(ls -A "$tree/hostpkg")" ]; then
+		dev_package_take "$tree"
+		[ "$violations" = 0 ] || fail "the dev package does not hold the build files, see $SB_DIR/violations.log"
+		dev_files_list "$tree"
+		sha256sum < "$priv/dev.apk" > "$priv/dev.sha256"
+	fi
 
 	lock_take
 	staging_real_check "$tree/target"
@@ -1321,10 +1464,23 @@ staging_export() {
 	staging_real_update "$tree/target"
 	closure_list > "$priv/dev.closure"
 	echo "$SB_SUBDIR" > "$repo/$dev_name.subdir"
+	if [ ! -f "$priv/dev.apk" ]; then
+		rm -f "$repo/$dev_name".{apk,files,closure,ifhash,sha256,devpkg} "$priv/dev.closure"
+		store_clean
+		lock_release
+		rm -rf "$tree"
+		echo "$key $deps" > "$priv/staging.key"
+		return 0
+	fi
 	mv "$priv/dev.files" "$repo/$dev_name.files"
 	mv "$priv/dev.closure" "$repo/$dev_name.closure"
 	mv "$priv/dev.ifhash" "$repo/$dev_name.ifhash"
 	mv "$priv/dev.sha256" "$repo/$dev_name.sha256"
+	if [ -f "$priv/dev.devpkg" ]; then
+		mv "$priv/dev.devpkg" "$repo/$dev_name.devpkg"
+	else
+		rm -f "$repo/$dev_name.devpkg"
+	fi
 	mv "$priv/dev.apk" "$repo/$dev_name.apk"
 	store_clean
 	lock_release

@@ -27,6 +27,16 @@ menu "Global build settings"
 		  --allow-untrusted when installing self-compiled packages to a
 		  firmware compiled by the same buildhost as public key matches.
 
+	config PKG_BUILD_SANDBOX
+		bool "Build each package in a sandbox (EXPERIMENTAL)"
+		depends on USE_APK
+		depends on !CCACHE
+		select DEVPKGS
+		default n
+		help
+		  Run the build of each package in a sandbox without network, see
+		  the same option of the build system.
+
 	config DEVPKGS
 		bool "Create development packages"
 		depends on USE_APK
