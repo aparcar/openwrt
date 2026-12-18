@@ -649,16 +649,9 @@ dev_package_create() {
 	interface_hash "$tree" > "$priv/dev.ifhash"
 }
 
-# The size of a data symbol is part of the interface, because a program can
-# hold a copy of the object. The size of a function is not.
 # 1: shared library, 2: prefix of the binutils for it
 library_interface() {
-	"${2}readelf" -d "$1" 2>/dev/null | grep -F '(SONAME)' || return 1
-	"${2}nm" -D -S --defined-only --with-symbol-versions "$1" 2>/dev/null |
-		awk '{
-			type = $(NF - 1)
-			print type, $NF, (NF == 4 && type !~ /^[TtWwiI]$/ ? $2 : "")
-		}' | LC_ALL=C sort
+	"$SB_TOPDIR/scripts/library-interface.sh" "$1" "$2"
 }
 
 # A consumer builds again when this hash of one of its build dependencies
