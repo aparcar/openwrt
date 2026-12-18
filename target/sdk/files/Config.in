@@ -36,6 +36,41 @@ menu "Global build settings"
 		  source package stages for other packages to build against
 		  (Build/InstallDev), see include/package-dev.mk.
 
+	config DEVPKGS_REUSE
+		bool "Use prebuilt packages if their input is the same (EXPERIMENTAL)"
+		depends on DEVPKGS
+		default n
+		help
+		  Before building a source package, look for its packages in
+		  the repositories below, built from the same input: the same
+		  Makefile and files, build system, options and interfaces of
+		  the build dependencies (the apk tag openwrt:input). If all
+		  selected packages of the source and its development packages
+		  are there, use them instead of building. A package with
+		  local changes, a source tree (USE_SOURCE_DIR, git-src) or a
+		  local build in its build directory is always built. See
+		  include/package-dev.mk.
+
+	config DEVPKGS_REUSE_REPOS
+		string "Repositories of prebuilt packages"
+		depends on DEVPKGS_REUSE
+		default ""
+		help
+		  Space separated list of repositories, the URL of a
+		  repository (the directory of its packages.adb) or a local
+		  directory with a packages.adb, relative to the build tree or
+		  absolute. Empty means the repositories of this release on
+		  the download server.
+
+	config DEVPKGS_REUSE_KEYS
+		string "Directory of the keys of the repositories"
+		depends on DEVPKGS_REUSE
+		default ""
+		help
+		  Packages must be signed by one of the apk public keys in this
+		  directory, relative to the build tree or absolute. Empty
+		  means the signature is not checked.
+
 	config SDK_DEVPKGS
 		bool "Install dependencies as development packages"
 		depends on USE_APK

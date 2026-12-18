@@ -353,6 +353,7 @@ endef
 define BuildPackage
   $(eval $(Package/Default))
   $(eval $(Package/$(1)))
+  $(if $(CONFIG_DEVPKGS_REUSE),$(eval $(call DevPackage/Reuse,$(1))))
 
   # Add an implicit self-provide. apk can't handle self provides, be it
   # versioned or virtual, so opt for a suffix instead. This allows several

@@ -187,6 +187,7 @@ $(BIN_DIR)/$(SDK_NAME).tar.zst: clean
 	$(SED) 's,^# REVISION:=.*,REVISION:=$(REVISION),g' $(SDK_BUILD_DIR)/include/version.mk
 	$(SED) 's,^# SOURCE_DATE_EPOCH:=.*,SOURCE_DATE_EPOCH:=$(SOURCE_DATE_EPOCH),g' $(SDK_BUILD_DIR)/include/version.mk
 	$(SED) '/LINUX_VERMAGIC:=/ { s,unknown,$(LINUX_VERMAGIC),g }' $(SDK_BUILD_DIR)/include/kernel.mk
+	$(SCRIPT_DIR)/devpkg-hash.sh toolchain $(TOPDIR) > $(SDK_BUILD_DIR)/.toolchain-input
 	find $(SDK_BUILD_DIR) -name .git | $(XARGS) rm -rf
 	find $(SDK_BUILD_DIR) -name .svn | $(XARGS) rm -rf
 	-make -C $(SDK_BUILD_DIR)/scripts/config clean

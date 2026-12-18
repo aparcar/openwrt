@@ -106,7 +106,7 @@ define DevPackage/Pack
 	  --info "license:$(PKG_LICENSE)" \
 	  --info "origin:$(patsubst $(TOPDIR)/%,%,$(if $(__pkg_source_makefile),$(__pkg_source_makefile),$(CURDIR)))" \
 	  --info "maintainer:$(PKG_MAINTAINER)" \
-	  --info "tags:openwrt:devpkg=$(DEVPKG_SRCNAME)" \
+	  --info "tags:openwrt:devpkg=$(DEVPKG_SRCNAME) openwrt:input=$(DEVPKG_INPUT_HASH)" \
 	  --info "depends:$(strip $(5))" \
 	  $(if $(strip $(6)),--info "provides:$(strip $(6))") \
 	  $(7) \
@@ -185,6 +185,166 @@ define Build/DevPackage
   $(_pkg_target)compile: $(DEVPKG_FILE)
 endef
 
+# Repositories of prebuilt packages
+
+# version.mk has the default, $(VERSION_REPO). It adds its options to
+# PKG_CONFIG_DEPENDS, which would rebuild a package if they change: keep
+# that of the package.
+ifneq ($(CONFIG_SDK_DEVPKGS)$(CONFIG_DEVPKGS_REUSE),)
+  ifeq ($(origin VERSION_REPO),undefined)
+    DEVPKG_PKG_CONFIG_DEPENDS := $(value PKG_CONFIG_DEPENDS)
+    include $(INCLUDE_DIR)/version.mk
+    $(eval PKG_CONFIG_DEPENDS = $(DEVPKG_PKG_CONFIG_DEPENDS))
+  endif
+endif
+
+DEVPKG_REPOS_DEFAULT = \
+	$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
+	$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed))
+# 1: repositories (config string): URLs or directories of a packages.adb,
+# a relative directory is relative to $(TOPDIR). Without any, the
+# repositories of this release on $(VERSION_REPO).
+devpkg_repos = $(strip $(or \
+	$(foreach repo,$(call qstrip,$(1)), \
+		$(if $(or $(findstring ://,$(repo)),$(filter /%,$(repo))),$(repo),$(TOPDIR)/$(repo))), \
+	$(DEVPKG_REPOS_DEFAULT)))
+# 1: directory of the keys of the repositories (config string)
+devpkg_keys = $(foreach dir,$(call qstrip,$(1)),KEYS_DIR=$(if $(filter /%,$(dir)),$(dir),$(TOPDIR)/$(dir)))
+
+# Input and interface hashes
+#
+# The input hash of a source package covers what its build depends on (see
+# scripts/devpkg-hash.sh): its directory, the makefiles of the build system
+# it reads, the sources of the toolchain and tools/, the directories of the
+# packages whose host builds it needs, the options of .config that change
+# every package, its PKG_CONFIG_DEPENDS, for kernel modules the kernel, and
+# the interface hashes of its build dependencies.
+# Every package and development package of it has the apk tag
+# openwrt:input=<hash>.
+#
+# The interface hash covers what a source stages for other packages, as far
+# as it changes their build: of a shared library its symbols, not its code.
+# A change of a library that keeps its interface does not change the input
+# hash of the packages that use it. It is staged to
+# $(DEVPKG_INPUT_DIR)/<development package name>, so it is part of the
+# development package.
+
+DEVPKG_INPUT_DIR := usr/share/devpkg/input/$(DEVPKG_SRCNAME)
+# The package uses the version of the build (base-files): version.mk and
+# its values. Without, version.mk is left out, it holds the revision in an
+# SDK and this file includes it for the repositories.
+DEVPKG_USES_VERSION = $(shell grep -qF 'version.mk' $(CURDIR)/Makefile && echo 1)
+# What the input hash was computed from, to see why packages differ.
+DEVPKG_INPUT_LOG = $(BUILD_DIR)/.devpkg-reuse/$(DEVPKG_SRCNAME)$(if $(BUILD_VARIANT),.$(BUILD_VARIANT)).input
+DEVPKG_INPUT_HASH = $(eval DEVPKG_INPUT_HASH := $(shell \
+	mkdir -p $(dir $(DEVPKG_INPUT_LOG)) && DEVPKG_INPUT_LOG=$(DEVPKG_INPUT_LOG) \
+	$(SCRIPT_DIR)/devpkg-hash.sh input $(TOPDIR) $(CURDIR) $(STAGING_DIR) \
+		-s $(DEVPKG_SRCNAME) \
+		$(foreach file,$(sort $(filter-out $(if $(DEVPKG_USES_VERSION),,%/version.mk), \
+			$(filter $(INCLUDE_DIR)/% $(TOPDIR)/rules.mk,$(abspath $(MAKEFILE_LIST))))),-f $(file)) \
+		$(if $(DEVPKG_USES_VERSION),-x '$(subst ',,$(foreach var,$(sort $(filter VERSION_%,$(.VARIABLES))),$(var)=$($(var))))') \
+		$(foreach sym,$(filter CONFIG_%,$(PKG_CONFIG_DEPENDS)),-c $(sym)) \
+		$(foreach dep,$(patsubst %-dev,%,$(DEVPKG_DEPENDS)),-d $(dep)) \
+		-x 'variant=$(BUILD_VARIANT)' \
+		$(if $(filter %/kernel.mk,$(MAKEFILE_LIST)), \
+			-x 'kernel=$(LINUX_VERSION)~$(LINUX_VERMAGIC)' -x 'target=$(BOARD)/$(SUBTARGET)')))$(DEVPKG_INPUT_HASH)
+
+# A hook of Build/InstallDev. 1: staging tree
+define DevPackage/InterfaceHash
+	$(if $(DEVPKG_STAGES), \
+		mkdir -p $(1)/$(DEVPKG_INPUT_DIR) && \
+		$(SCRIPT_DIR)/devpkg-hash.sh interface $(1) $(TARGET_CROSS) $(STAGING_DIR) $(TOPDIR) \
+			> $(1)/$(DEVPKG_INPUT_DIR)/$(DEVPKG_NAME))
+endef
+
+ifneq ($(CONFIG_DEVPKGS),)
+  Hooks/InstallDev/Post += DevPackage/InterfaceHash
+endif
+
+# Using prebuilt packages instead of building them
+#
+# With CONFIG_DEVPKGS_REUSE a source package is not built if the
+# repositories CONFIG_DEVPKGS_REUSE_REPOS have its packages that are
+# selected, and its development packages, with its input hash. Their files
+# are used instead: Package/<name>/install unpacks the package and
+# Build/InstallDev the development packages, Build/Prepare, Build/Configure,
+# Build/Compile and Build/Install do nothing. All the rest, packing,
+# checks and staging, is the same as in a build.
+#
+# Never used, so the package is built, if the build may hold more than the
+# Makefile and its files: with USE_SOURCE_DIR or a git-src link or checkout
+# (PKG_SKIP_DOWNLOAD), with QUILT, or if the build directory holds a build
+# that did not use prebuilt packages, as it may have changes. Also not with
+# PKG_NO_REUSE, not for the toolchain and the kernel, and not for sources
+# that stage to $(STAGING_DIR_IMAGE), which development packages do not
+# hold.
+#
+# The lookup happens while the Makefile is read, like the installation of
+# development packages in the SDK: its result is an included makefile. In
+# the sandbox, it happens in the download step, the one with network.
+
+DEVPKG_REUSE_DIR = $(BUILD_DIR)/.devpkg-reuse/$(DEVPKG_SRCNAME)$(if $(BUILD_VARIANT),.$(BUILD_VARIANT))
+DEVPKG_REUSE_STAMP = $(DEVPKG_REUSE_DIR).$(DEVPKG_INPUT_HASH).mk
+DEVPKG_REUSE_MARK = $(PKG_BUILD_DIR)/.devpkg_reused
+DEVPKG_REUSE_REPOS = $(call devpkg_repos,$(CONFIG_DEVPKGS_REUSE_REPOS))
+# The packages of the toolchain and the kernel pack files of the toolchain
+# and kernel builds, which are always local.
+DEVPKG_REUSE_NEVER := toolchain linux
+DEVPKG_REUSE_ALLOWED = $(if $(or \
+	$(DUMP),$(QUILT),$(PKG_NO_REUSE),$(PKG_SKIP_DOWNLOAD),$(PKG_HOST_ONLY), \
+	$(filter $(DEVPKG_REUSE_NEVER),$(DEVPKG_SRCNAME)), \
+	$(if $(filter download prepare configure compile,$(MAKECMDGOALS)),,1), \
+	$(findstring STAGING_DIR_IMAGE,$(DEVPKG_INSTALLDEV)), \
+	$(and $(value Build/InstallDev),$(if $(DEVPKG_STAGES),,1)), \
+	$(and $(wildcard $(PKG_BUILD_DIR)/.prepared*),$(if $(wildcard $(DEVPKG_REUSE_MARK)),,1))),,1)
+
+# Called by BuildPackage for each package before its targets are defined,
+# with $(eval). 1: package name
+define DevPackage/Reuse
+  ifeq ($$(DEVPKG_REUSE_CHECKED),)
+    DEVPKG_REUSE_CHECKED := 1
+    ifneq ($(DEVPKG_REUSE_ALLOWED),)
+      $(DEVPKG_REUSE_STAMP):
+	$(SCRIPT_DIR)/devpkg-reuse.sh clean $(DEVPKG_REUSE_DIR) $(PKG_BUILD_DIR)
+	if APK=$(STAGING_DIR_HOST)/bin/apk ARCH=$(ARCH_PACKAGES) \
+		$(call devpkg_keys,$(CONFIG_DEVPKGS_REUSE_KEYS)) \
+		$(SCRIPT_DIR)/devpkg-reuse.sh fetch $(DEVPKG_REUSE_DIR) $(DEVPKG_INPUT_HASH) \
+			$(DEVPKG_REUSE_REPOS) -- $$(DEVPKG_RUNTIME) \
+			$(if $(DEVPKG_STAGES),$(DEVPKG_NAME):$(DEVPKG_NAME)=$(DEVPKG_VERSION) \
+				-- $(DEVPKG_SDK_NAME):$(DEVPKG_SDK_NAME)=$(DEVPKG_VERSION)); then \
+		echo 'DEVPKG_REUSE_HIT := 1' > $$@; \
+	else \
+		: > $$@; \
+	fi
+
+      include $(DEVPKG_REUSE_STAMP)
+
+      ifneq ($$(DEVPKG_REUSE_HIT),)
+        PKG_SKIP_DOWNLOAD := 1
+        Build/Prepare = touch $(DEVPKG_REUSE_MARK)
+        Build/Configure :=
+        Build/Compile :=
+        Build/Install :=
+        Build/InstallDev = $(SCRIPT_DIR)/devpkg-reuse.sh stage $(DEVPKG_REUSE_DIR) $$(1) \
+		$(STAGING_DIR) $(TOPDIR) $(DEVPKG_NAME) $(DEVPKG_SDK_NAME)
+        $(foreach hook,Prepare/Pre Prepare/Post Configure/Pre Configure/Post Compile/Pre Compile/Post Install/Post InstallDev/Pre,
+          Hooks/$(hook) :=
+        )
+        Hooks/InstallDev/Post := DevPackage/InterfaceHash
+      endif
+    endif
+  endif
+
+  # A package without Package/<name>/install has no files.
+  ifneq ($$(DEVPKG_REUSE_HIT),)
+    ifdef Package/$(1)/install
+      define Package/$(1)/install
+	$(SCRIPT_DIR)/devpkg-reuse.sh install $(DEVPKG_REUSE_DIR)/$(1) $$(1) $(1)
+      endef
+    endif
+  endif
+endef
+
 # Building in the SDK with development packages
 #
 # With CONFIG_SDK_DEVPKGS the SDK does not build the packages a package
@@ -199,20 +359,7 @@ endef
 # installed ($(PKG_INFO_DIR)/*.version for ABI versions): the stamp is an
 # included makefile, so make creates it, then reads the Makefile again.
 
-ifneq ($(CONFIG_SDK_DEVPKGS),)
-  ifeq ($(origin VERSION_REPO),undefined)
-    include $(INCLUDE_DIR)/version.mk
-  endif
-endif
-
-DEVPKG_SDK_REPOS_DEFAULT = \
-	$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
-	$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed))
-DEVPKG_SDK_REPOS = $(strip $(or \
-	$(foreach repo,$(call qstrip,$(CONFIG_SDK_DEVPKGS_REPOS)), \
-		$(if $(or $(findstring ://,$(repo)),$(filter /%,$(repo))),$(repo),$(TOPDIR)/$(repo))), \
-	$(DEVPKG_SDK_REPOS_DEFAULT)))
-DEVPKG_SDK_KEYS = $(call qstrip,$(CONFIG_SDK_DEVPKGS_KEYS))
+DEVPKG_SDK_REPOS = $(call devpkg_repos,$(CONFIG_SDK_DEVPKGS_REPOS))
 DEVPKG_SDK_STAMP = $(STAGING_DIR)/stamp/.$(DEVPKG_SRCNAME)$(if $(BUILD_VARIANT),.$(BUILD_VARIANT))_devdeps_$(shell \
 	echo '$(DEVPKG_DEPENDS) $(DEVPKG_SDK_REPOS)' | $(MKHASH) md5 | cut -c1-8)
 
@@ -222,7 +369,7 @@ ifneq ($(filter prepare configure compile,$(MAKECMDGOALS)),)
 $(DEVPKG_SDK_STAMP):
 	$(call locked, \
 		APK=$(STAGING_DIR_HOST)/bin/apk ARCH=$(ARCH_PACKAGES) \
-		$(if $(DEVPKG_SDK_KEYS),KEYS_DIR=$(if $(filter /%,$(DEVPKG_SDK_KEYS)),$(DEVPKG_SDK_KEYS),$(TOPDIR)/$(DEVPKG_SDK_KEYS))) \
+		$(call devpkg_keys,$(CONFIG_SDK_DEVPKGS_KEYS)) \
 		$(SCRIPT_DIR)/devpkg-install.sh $(STAGING_DIR) $(TOPDIR) \
 			$(DEVPKG_SDK_REPOS) -- $(DEVPKG_DEPENDS), \
 		devpkg-install)
