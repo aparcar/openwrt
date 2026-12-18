@@ -742,8 +742,8 @@ private_prepare() {
 # on macOS, or bwrap on Linux, lets it write to them only.
 # 1: "net" for a sandbox with network access, 2: make target
 private_exec() {
-	local net="$1" goal="$2" path jobserver
-	local -a dirs vars env_args args=()
+	local net="$1" goal="$2" path jobserver real copy
+	local -a dirs vars env_args args=() map=()
 
 	private_layer_create dl
 	dirs=("$view/staging" "$view/hostpkg" "$view/bin" "$priv/build" "$priv/hostbuild" "$priv/tmp")
@@ -767,6 +767,12 @@ private_exec() {
 		OUTPUT_DIR="$view/bin"
 		CONFIG_DOWNLOAD_FOLDER="$view/dl"
 	)
+	# A development package must not hold the paths of the copies
+	# (include/package-dev.mk).
+	while read -r real && read -r copy; do
+		map+=("$copy=$real")
+	done < <(private_paths)
+	vars+=(DEVPKG_PATH_MAP="${map[*]}")
 	env_args=(env TMPDIR="$priv/tmp")
 	[ -n "$net" ] || env_args+=(
 		npm_config_offline=true

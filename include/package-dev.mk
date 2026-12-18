@@ -74,13 +74,21 @@ DEVPKG_PROVIDES = $(strip \
 DEVPKG_RUNTIME :=
 DEVPKG_PKGINFO :=
 
+# The private sandbox (scripts/sandbox-run.sh) builds in copies of the
+# directories of the tree at other paths, and DEVPKG_PATH_MAP holds the
+# words <copy>=<real path>. A development package holds the real paths, so
+# that it is the same for every build.
+DEVPKG_PATH_SED = $(foreach pair,$(DEVPKG_PATH_MAP),s|$(subst =,|,$(pair))|g;)
+DEVPKG_REAL_STAGING_DIR = $(or $(strip $(foreach pair,$(DEVPKG_PATH_MAP), \
+	$(if $(filter $(firstword $(subst =, ,$(pair))),$(STAGING_DIR)),$(lastword $(subst =, ,$(pair)))))),$(STAGING_DIR))
+
 # 1: tree, 2: package name
 define DevPackage/Relocate
 	(cd $(1) && \
 		grep -rlIF -e '$(TOPDIR)' . | sed 's|^\./||' | sort \
 	) > $(DEVPKG_TMP_DIR)/$(2).relocate
 	while read -r file; do \
-		$(SED) 's|$(STAGING_DIR)|$(DEVPKG_STAGING_PLACEHOLDER)|g; s|$(TOPDIR)|$(DEVPKG_TOPDIR_PLACEHOLDER)|g' \
+		$(SED) '$(DEVPKG_PATH_SED) s|$(DEVPKG_REAL_STAGING_DIR)|$(DEVPKG_STAGING_PLACEHOLDER)|g; s|$(TOPDIR)|$(DEVPKG_TOPDIR_PLACEHOLDER)|g' \
 			"$(1)/$$$$file"; \
 	done < $(DEVPKG_TMP_DIR)/$(2).relocate
 	if [ -s $(DEVPKG_TMP_DIR)/$(2).relocate ]; then \
