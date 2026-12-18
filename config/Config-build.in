@@ -147,8 +147,15 @@ menu "Global build settings"
 		  A package can then use only what it declares, and it can change
 		  only its own build and its own output.
 
-		  Requires bubblewrap on the build host. Remove build_dir and
-		  staging_dir of the target after you change this option.
+		  On Linux this requires bubblewrap. On macOS the sandbox uses
+		  sandbox-exec, and each package builds in private copies of the
+		  staging, build and output directories, which APFS clones at
+		  little cost. It requires GNU coreutils and bash 5 in PATH. Set
+		  SANDBOX_BACKEND=private on the make command line to use these
+		  copies on Linux too.
+
+		  Remove build_dir and staging_dir of the target after you
+		  change this option or the backend.
 
 	config SIGN_FIRMWARE
 		bool "Cryptographically sign firmware images"

@@ -103,6 +103,7 @@ ifdef CONFIG_PKG_BUILD_SANDBOX
 	SB_HOST_DIR="$(STAGING_DIR_HOST)" \
 	SB_SIGN_KEY="$(if $(CONFIG_SIGN_EACH_PACKAGE),$(BUILD_KEY_APK_SEC))" \
 	SB_RO_DIRS="$(sandbox_ro_dirs)" \
+	SB_BACKEND="$(SANDBOX_BACKEND)" \
 	$(SCRIPT_DIR)/sandbox-run.sh
 endif
 

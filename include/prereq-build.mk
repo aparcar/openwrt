@@ -237,6 +237,24 @@ ifeq ($(HOST_OS),Linux)
 	Missing libintl.h Please install the musl-libintl package if musl libc))
 endif
 
+# The sandbox on macOS: sandbox-exec, and the GNU tools and the bash version
+# that scripts/sandbox-run.sh takes.
+ifeq ($(HOST_OS)$(CONFIG_PKG_BUILD_SANDBOX),Darwiny)
+  $(eval $(call TestHostCommand,sandbox-exec, \
+	Please make sandbox-exec available for CONFIG_PKG_BUILD_SANDBOX, \
+	sandbox-exec -p '(version 1)(allow default)' true))
+
+  $(eval $(call TestHostCommand,sandbox-coreutils, \
+	Please install GNU coreutils for sha256sum timeout and mv -T \
+	in PATH for CONFIG_PKG_BUILD_SANDBOX, \
+	sha256sum --version | grep GNU && timeout --version | grep GNU && \
+	mv --version | grep GNU))
+
+  $(eval $(call TestHostCommand,sandbox-bash, \
+	Please install bash 5 or later in PATH for CONFIG_PKG_BUILD_SANDBOX, \
+	bash -c '[ -n "$$$$EPOCHREALTIME" ]'))
+endif
+
 $(STAGING_DIR_HOST)/bin/mkhash: $(SCRIPT_DIR)/mkhash.c
 	mkdir -p $(dir $@)
 	$(STAGING_DIR_HOST)/bin/gcc -O2 -I$(TOPDIR)/tools/include -o $@ $<

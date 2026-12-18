@@ -16,11 +16,122 @@
 #              SB_RO_DIRS (directories outside of the tree to read, the
 #              local repositories of prebuilt packages)
 #              SB_DL_TIMEOUT (seconds for the download step, default 3600)
+#              SB_BACKEND (overlay or private, see below)
+#
+# There are two ways to give a build its own view of the tree:
+#
+# overlay  (Linux, the default there) Every build sees the real paths. bwrap
+#          puts an overlay on each directory that a build writes to, and the
+#          upper layer of the overlay holds what the build wrote.
+#
+# private  (macOS, the default there) A build gets its own copy of each such
+#          directory at another path, and make gets these paths as variables:
+#          a staging directory with the base and its dev packages, empty build
+#          and output directories. The copy is a clone where the file system
+#          can clone files (APFS, btrfs, XFS). sandbox-exec on macOS, bwrap on
+#          Linux, lets the build write to its copies only. After the build,
+#          the difference to the copy before the build is the upper layer, so
+#          the checks and the export are the same for both ways. A text file
+#          or a symlink that holds the path of a copy gets the real path in
+#          the upper layer, and the path of the copy in the copy.
 
 set -e -o pipefail
 
 host_root_dirs="usr bin sbin lib lib32 lib64 libx32 etc opt"
 setup_error=125
+
+host_os="$(uname -s)"
+backend="${SB_BACKEND:-}"
+[ -n "$backend" ] || case "$host_os" in
+	Darwin) backend=private ;;
+	*) backend=overlay ;;
+esac
+case "$backend/$host_os" in
+overlay/Linux|private/Linux|private/Darwin) ;;
+*)
+	echo "sandbox: the $backend sandbox does not run on $host_os" >&2
+	exit "$setup_error"
+	;;
+esac
+
+# The real paths of the feeds that are links to directories outside of the
+# tree. If the sandbox cannot see a feed, the scan loses its packages without
+# an error, so this is an error of the setup and not of a package.
+feed_dirs_list() {
+	local entry real
+
+	for entry in "$SB_TOPDIR"/feeds/*; do
+		[ -L "$entry" ] || continue
+		# A feed name is a word. The names with a dot are index files.
+		case "${entry##*/}" in *.*) continue ;; esac
+		real="$(realpath "$entry" 2>/dev/null)" &&
+			[ -d "$real" ] && [ -r "$real" ] && [ -x "$real" ] || {
+			echo "sandbox: cannot read the feed $entry -> $(readlink "$entry")" >&2
+			exit "$setup_error"
+		}
+		echo "$real"
+	done
+}
+
+# A Seatbelt profile for sandbox-exec on macOS. The build reads the system,
+# the tree and the directories in SB_RO_DIRS, and it writes the directories
+# that are the arguments. Seatbelt matches the real path of a file, so every
+# path here is a real path. A later rule wins over an earlier one.
+# 1: "net" for a sandbox with network access, rest: directories to write
+seatbelt_profile() {
+	local net="$1" path
+	shift
+
+	cat <<-'EOF'
+	(version 1)
+	(deny default)
+	(allow process-exec* process-fork process-info* signal sysctl-read)
+	(allow ipc-posix* user-preference-read)
+	;; libSystem needs services such as opendirectoryd for getpwuid.
+	(allow mach-lookup)
+	;; Metadata of every path, so that a lookup can walk to an allowed path.
+	(allow file-read-metadata)
+	(allow file-read-data (literal "/"))
+	(allow file-read* (subpath "/private/var/select"))
+	(allow file-read*
+	    (subpath "/System") (subpath "/Library") (subpath "/usr")
+	    (subpath "/bin") (subpath "/sbin") (subpath "/opt")
+	    (subpath "/private/etc") (subpath "/private/var/db/dyld")
+	    (subpath "/private/var/db/timezone")
+	    (subpath "/Applications/Xcode.app")
+	    (subpath "/Applications/Xcode-beta.app"))
+	(deny file-read*
+	    (subpath "/Library/Keychains") (subpath "/private/etc/ssh")
+	    (subpath "/private/etc/sudoers.d") (literal "/private/etc/sudoers")
+	    (literal "/private/etc/master.passwd"))
+	(allow file-read* file-write* file-ioctl (subpath "/dev"))
+	;; Seatbelt has no private /tmp. TMPDIR points into the private copy,
+	;; but some tools take /tmp in any case.
+	(allow file-read* file-write* (subpath "/private/tmp") (subpath "/private/var/tmp"))
+	EOF
+	for path in "$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)" \
+		"$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null)"; do
+		path="$(realpath "$path" 2>/dev/null)" || continue
+		echo "(allow file-read* file-write* (subpath \"$path\"))"
+	done
+	for path in "$SB_TOPDIR" $(feed_dirs_list) $SB_RO_DIRS ${dl_dir:+"$dl_dir"}; do
+		path="$(realpath "$path" 2>/dev/null)" || continue
+		echo "(allow file-read* (subpath \"$path\"))"
+	done
+	for path in "$@"; do
+		path="$(realpath "$path")"
+		echo "(allow file-read* file-write* (subpath \"$path\"))"
+	done
+	for path in "$SB_TOPDIR/key-build" "$SB_TOPDIR/private-key.pem"; do
+		[ -e "$path" ] || continue
+		echo "(deny file-read* file-write* (literal \"$(realpath "$path")\"))"
+	done
+	if [ -n "$net" ]; then
+		echo "(allow network* system-socket)"
+	else
+		echo "(deny network*)"
+	fi
+}
 
 # The sandbox sees the system directories of the host and the tree, all of
 # them read-only. It does not see the home directory or other trees.
@@ -43,19 +154,10 @@ root_args_set() {
 		--tmpfs "$HOME"
 		--ro-bind "$SB_TOPDIR" "$SB_TOPDIR"
 	)
-	# A src-link feed is a link to a directory outside of the tree. If the
-	# sandbox cannot see a feed, the scan loses its packages without an
-	# error, so this is an error of the setup and not of a package.
-	for entry in "$SB_TOPDIR"/feeds/*; do
-		[ -L "$entry" ] || continue
-		# A feed name is a word. The names with a dot are index files.
-		case "${entry##*/}" in *.*) continue ;; esac
-		real="$(readlink -m "$entry")"
-		[ -d "$real" ] && [ -r "$real" ] && [ -x "$real" ] || {
-			echo "sandbox: cannot read the feed $entry -> $(readlink "$entry")" >&2
-			exit "$setup_error"
-		}
-		args+=(--ro-bind "$real" "$real")
+	# A src-link feed is a link to a directory outside of the tree.
+	real="$(feed_dirs_list)" || exit
+	for entry in $real; do
+		args+=(--ro-bind "$entry" "$entry")
 	done
 	for entry in $SB_RO_DIRS; do
 		if [ -d "$entry" ]; then
@@ -71,6 +173,17 @@ root_args_set() {
 case "$1" in
 --scan|--rootfs)
 	: "${SB_TOPDIR:?}"
+	if [ "$host_os" = Darwin ]; then
+		# Seatbelt cannot drop what the scan writes to the tmp directory.
+		dirs=("$SB_TOPDIR/tmp")
+		if [ "$1" = --rootfs ]; then
+			dirs+=("$2")
+			shift
+		fi
+		shift
+		mkdir -p "$SB_TOPDIR/tmp"
+		exec sandbox-exec -p "$(seatbelt_profile "" "${dirs[@]}")" "$@"
+	fi
 	root_args_set
 	mkdir -p "$SB_TOPDIR/tmp"
 	args+=(--overlay-src "$SB_TOPDIR/tmp" --tmp-overlay "$SB_TOPDIR/tmp")
@@ -107,6 +220,7 @@ base="$SB_DIR/base"
 bin_dir="$SB_TOPDIR/bin"
 dl_dir="$(readlink -f "$SB_DL_DIR")"
 dev_name="$SB_ID-dev"
+view="$priv/view"
 layers="staging hostpkg build hostbuild tmp bin dl"
 core_version_owners="package/base-files package/libs/toolchain package/toolchain package/kernel/linux"
 dl_timeout="${SB_DL_TIMEOUT:-3600}"
@@ -371,6 +485,334 @@ store_dir() {
 
 # 1: "net" for a sandbox with network access, 2: make target
 sandbox_exec() {
+	local ret=0
+
+	if [ "$backend" = overlay ]; then
+		overlay_exec "$@"
+		return
+	fi
+	private_exec "$@" || ret=$?
+	if [ -n "$1" ]; then
+		private_layer_harvest dl
+	else
+		private_tree_harvest staging
+		private_tree_harvest hostpkg
+		private_layer_harvest bin
+	fi
+	return "$ret"
+}
+
+# Copy files as clones where the file system can clone them. GNU cp does it
+# on Linux. On macOS the cp of the system does it with clonefile(2), and not
+# every version of GNU cp does. A file of the destination can be read-only.
+# Arguments: the arguments of cp
+clone_copy() {
+	if [ "$host_os" = Darwin ]; then
+		/bin/cp -c -f "$@"
+	else
+		cp --reflink=auto --remove-destination "$@"
+	fi
+}
+
+# Copy a tree into another.
+tree_copy() {
+	[ -d "$1" ] || return 0
+	clone_copy -a "$1/." "$2/"
+}
+
+# The root directory of a staging directory holds the runtime files of the
+# packages. It is not an input of any build (see interface_hash), and it is
+# most of the base, so the private copy leaves it out.
+staging_copy() {
+	local entry
+
+	for entry in "$1"/* "$1"/.[!.]*; do
+		[ -e "$entry" ] || [ -L "$entry" ] || continue
+		case "${entry##*/}" in root-*) continue ;; esac
+		clone_copy -a "$entry" "$2/"
+	done
+}
+
+# A build can leave a directory without write permission. The files can be
+# links to the files of the private copy, so they keep their permissions.
+tree_remove() {
+	local dir
+
+	for dir in "$@"; do
+		[ -e "$dir" ] || [ -L "$dir" ] || continue
+		find "$dir" -type d ! -perm -u+rwx -exec chmod u+rwx {} + 2>/dev/null || true
+		rm -rf "$dir"
+	done
+}
+
+# One line for each path below a directory: path, type, size, time, link.
+# 1: directory
+manifest() {
+	(cd "$1" && find . -mindepth 1 -printf '%p\t%y\t%s\t%T@\t%l\n') | LC_ALL=C sort
+}
+
+# The real paths and the paths of the private copies, in pairs.
+private_paths() {
+	printf '%s\n' \
+		"$SB_STAGING_DIR" "$view/staging" \
+		"$SB_HOSTPKG_DIR" "$view/hostpkg" \
+		"$SB_BUILD_DIR" "$priv/build" \
+		"$SB_HOST_BUILD_DIR" "$priv/hostbuild"
+}
+
+# Replace the real paths with the private paths ("view") or back ("real")
+# in the text files and the symlinks of a tree. The time of a file stays,
+# so that make does not see a new file.
+# 1: directory, 2: view or real
+relocate() {
+	local dir="$1" from to file target new i
+	local -a paths grep_args=() sed_args=() froms=() tos=()
+
+	mapfile -t paths < <(private_paths)
+	for ((i = 0; i < ${#paths[@]}; i += 2)); do
+		if [ "$2" = view ]; then
+			from="${paths[i]}" to="${paths[i + 1]}"
+		else
+			from="${paths[i + 1]}" to="${paths[i]}"
+		fi
+		froms+=("$from")
+		tos+=("$to")
+		grep_args+=(-e "$from")
+		sed_args+=(-e "s|$(printf '%s' "$from" | sed 's/[][\\.*^$|]/\\&/g')|$to|g")
+	done
+
+	while IFS= read -r -d '' file; do
+		touch -r "$file" "$priv/relocate.time"
+		sed -i "${sed_args[@]}" "$file" 2>/dev/null || {
+			chmod u+w "${file%/*}"
+			sed -i "${sed_args[@]}" "$file"
+		} || fail "cannot change the paths in $file"
+		touch -r "$priv/relocate.time" "$file"
+	done < <(grep -rlIZF --no-messages "${grep_args[@]}" -- "$dir" || true)
+
+	while IFS= read -r -d '' file; do
+		target="$(readlink "$file")"
+		new="$target"
+		for ((i = 0; i < ${#froms[@]}; i++)); do
+			new="${new//"${froms[i]}"/"${tos[i]}"}"
+		done
+		[ "$new" != "$target" ] || continue
+		touch -h -r "$file" "$priv/relocate.time"
+		ln -sfn "$new" "$file"
+		touch -h -r "$priv/relocate.time" "$file"
+	done < <(find "$dir" -type l -print0)
+	rm -f "$priv/relocate.time"
+}
+
+# The private copies of the staging directories hold the base and the dev
+# packages, and then the files that the package staged before. They stay
+# from one build to the next, as the upper layers of the overlays do, until
+# the build dependencies or the host packages of the tree change. The files
+# of the host packages of the tree are symlinks.
+private_trees_create() {
+	local layer
+
+	if [ -d "$view/staging" ] && cmp -s "$priv/deps.key" "$priv/view.key" &&
+		[ -z "$(find "$SB_HOSTPKG_DIR" -newer "$priv/view.key" -print -quit)" ]; then
+		return 0
+	fi
+	tree_remove "$view/staging" "$view/hostpkg" "$priv/view.key"
+	mkdir -p "$view/staging" "$view/hostpkg"
+	staging_copy "$base" "$view/staging"
+	staging_copy "$priv/deps/target" "$view/staging"
+	tree_copy "$priv/deps/hostpkg" "$view/hostpkg"
+	relocate "$view/staging" view
+	relocate "$view/hostpkg" view
+	cp -r -s -n "$SB_HOSTPKG_DIR/." "$view/hostpkg/"
+	for layer in staging hostpkg; do
+		manifest "$view/$layer" > "$priv/view.$layer.manifest"
+		[ -n "$(ls -A "$priv/$layer" 2>/dev/null)" ] || continue
+		tree_remove "$priv/own"
+		mkdir -p "$priv/own"
+		tree_copy "$priv/$layer" "$priv/own"
+		relocate "$priv/own" view
+		tree_copy "$priv/own" "$view/$layer"
+		tree_remove "$priv/own"
+	done
+	cp "$priv/deps.key" "$priv/view.key"
+}
+
+# The upper layer of a private staging directory: what differs from the
+# copy before the first build. A removed file is left out, as find leaves
+# out the whiteouts of overlayfs in staging_find.
+# 1: staging or hostpkg
+private_tree_harvest() {
+	local layer="$1" upper="$priv/$1.new"
+
+	[ -f "$priv/view.$layer.manifest" ] || return 0
+	manifest "$view/$layer" > "$priv/view.$layer.now"
+	tree_remove "$upper"
+	mkdir -p "$upper"
+	LC_ALL=C comm -13 "$priv/view.$layer.manifest" "$priv/view.$layer.now" | cut -f1 |
+		tr '\n' '\0' | (cd "$view/$layer" && cpio -0 -p -d -l -m --quiet "$upper")
+	relocate "$upper" real
+	tree_remove "$priv/$layer"
+	mv "$upper" "$priv/$layer"
+	rm -f "$priv/view.$layer.now"
+}
+
+# The output directory holds the files that the package wrote before, and
+# the download directory holds symlinks to the downloaded files.
+# 1: bin or dl
+private_layer_create() {
+	local layer="$1" file
+
+	tree_remove "$view/$layer"
+	mkdir -p "$view/$layer"
+	rm -f "$priv/$layer.deleted"
+	case "$layer" in
+	dl)
+		cp -r -s "$dl_dir/." "$view/dl/"
+		;;
+	bin)
+		while read -r file; do
+			[ -f "$bin_dir/$file" ] || continue
+			mkdir -p "$(dirname "$view/bin/$file")"
+			clone_copy -p "$bin_dir/$file" "$view/bin/$file"
+		done < <(cat "$priv/bin.exported" 2>/dev/null || true)
+		;;
+	esac
+	manifest "$view/$layer" > "$priv/view.$layer.manifest"
+}
+
+# The new and the changed files go to the upper layer, and a list holds the
+# removed ones, where overlayfs puts a whiteout.
+# 1: bin or dl
+private_layer_harvest() {
+	local layer="$1" file
+
+	[ -f "$priv/view.$layer.manifest" ] || return 0
+	manifest "$view/$layer" > "$priv/view.$layer.now"
+	LC_ALL=C comm -13 "$priv/view.$layer.manifest" "$priv/view.$layer.now" |
+		awk -F '\t' '$2 != "d" { print $1 }' | while read -r file; do
+			mkdir -p "$(dirname "$priv/$layer/$file")"
+			mv -f "$view/$layer/$file" "$priv/$layer/$file"
+		done
+	LC_ALL=C comm -23 \
+		<(awk -F '\t' '$2 != "d" { print $1 }' "$priv/view.$layer.manifest") \
+		<(cut -f1 "$priv/view.$layer.now") > "$priv/$layer.deleted"
+	rm -f "$priv/view.$layer.manifest" "$priv/view.$layer.now"
+}
+
+# The build directories of the package are private. Some entries of the
+# real directories are inputs of the build, and the private directory has a
+# symlink to them: the kernel tree that a kernel module builds against, and
+# the package information in the tmp directory. The other entries of the
+# real build directory are build directories of packages, also in the
+# directory of the kernel tree, for example of the kernel modules.
+# 1: private directory, 2: real directory, rest: patterns of the entries
+private_links_refresh() {
+	local dir="$1" real="$2" pattern entry
+
+	shift 2
+	mkdir -p "$dir" "$real"
+	find "$dir" -mindepth 1 -maxdepth 1 -type l -lname "$real/*" -delete
+	for pattern in "$@"; do
+		for entry in "$real"/$pattern; do
+			[ -e "$entry" ] || [ -L "$entry" ] || continue
+			[ -e "$dir/${entry##*/}" ] || [ -L "$dir/${entry##*/}" ] ||
+				ln -s "$entry" "$dir/${entry##*/}"
+		done
+	done
+}
+
+private_prepare() {
+	local dir
+
+	mkdir -p "$view" "$priv/deps/target" "$priv/deps/hostpkg" "$SB_HOSTPKG_DIR"
+	private_trees_create
+	private_layer_create bin
+	private_links_refresh "$priv/build" "$SB_BUILD_DIR"
+	for dir in "$SB_BUILD_DIR"/linux-*/; do
+		[ -d "$dir" ] || continue
+		dir="${dir%/}"
+		private_links_refresh "$priv/build/${dir##*/}" "$dir" 'linux-*'
+	done
+	private_links_refresh "$priv/hostbuild" "$SB_HOST_BUILD_DIR"
+	private_links_refresh "$priv/tmp" "$SB_TMP_DIR" '*' '.[!.]*'
+
+}
+
+# The build sees the private copies through the variables of make. Seatbelt
+# on macOS, or bwrap on Linux, lets it write to them only.
+# 1: "net" for a sandbox with network access, 2: make target
+private_exec() {
+	local net="$1" goal="$2" path jobserver
+	local -a dirs vars env_args args=()
+
+	private_layer_create dl
+	dirs=("$view/staging" "$view/hostpkg" "$view/bin" "$priv/build" "$priv/hostbuild" "$priv/tmp")
+	[ -z "$net" ] || dirs+=("$view/dl")
+	jobserver="$(echo "$MAKEFLAGS" | sed -n 's/.*--jobserver-auth=fifo:\([^ ]*\).*/\1/p')"
+	[ -z "$jobserver" ] || dirs+=("$jobserver")
+	if [ -n "$BUILD_TIME_LOG" ]; then
+		path="$BUILD_TIME_LOG"
+		[ "${path#/}" = "$path" ] && path="$SB_TOPDIR/$path"
+		touch "$path"
+		dirs+=("$path")
+	fi
+
+	vars=(
+		STAGING_DIR="$view/staging"
+		STAGING_DIR_HOST="$SB_HOST_DIR"
+		STAGING_DIR_HOSTPKG="$view/hostpkg"
+		BUILD_DIR="$priv/build"
+		BUILD_DIR_HOST="$priv/hostbuild"
+		TMP_DIR="$priv/tmp"
+		OUTPUT_DIR="$view/bin"
+		CONFIG_DOWNLOAD_FOLDER="$view/dl"
+	)
+	env_args=(env TMPDIR="$priv/tmp")
+	[ -n "$net" ] || env_args+=(
+		npm_config_offline=true
+		CARGO_NET_OFFLINE=true
+		GOPROXY=off
+		PIP_NO_INDEX=1
+	)
+
+	if [ "$host_os" = Darwin ]; then
+		args=(sandbox-exec -p "$(seatbelt_profile "$net" "${dirs[@]}")")
+	else
+		root_args_set
+		for path in "${dirs[@]}"; do
+			args+=(--bind "$path" "$path")
+		done
+		case "$dl_dir/" in
+		"$SB_TOPDIR"/*) ;;
+		*) args+=(--ro-bind "$dl_dir" "$dl_dir") ;;
+		esac
+		for path in "$SB_TOPDIR/key-build" "$SB_TOPDIR/private-key.pem"; do
+			[ -e "$path" ] && args+=(--ro-bind /dev/null "$path")
+		done
+		args+=(--unshare-pid --unshare-ipc --die-with-parent --chdir "$PWD")
+		if [ -n "$net" ]; then
+			path="$(readlink -f /etc/resolv.conf)"
+			[ "${path#/etc/}" = "$path" ] && [ -f "$path" ] && args+=(--ro-bind "$path" "$path")
+		else
+			args+=(--unshare-net)
+		fi
+		args=(bwrap "${args[@]}")
+	fi
+
+	if [ -z "$net" ]; then
+		"${args[@]}" "${env_args[@]}" "${make_cmd[@]}" "${vars[@]}" "$goal"
+		return
+	fi
+	timeout --kill-after=60 "$dl_timeout" "${args[@]}" "${env_args[@]}" "${make_cmd[@]}" "${vars[@]}" "$goal" || {
+		local ret=$?
+
+		[ "$ret" != 124 ] || log "the download step did not end in $dl_timeout seconds"
+		return "$ret"
+	}
+}
+
+# 1: "net" for a sandbox with network access, 2: make target
+overlay_exec() {
 	local net="$1" goal="$2" layer real jobserver args
 
 	root_args_set
@@ -467,6 +909,21 @@ layers_clean() {
 		rm -rf "$priv/$layer" "$priv/$layer.work"
 		mkdir -p "$priv/$layer" "$priv/$layer.work"
 	done
+	tree_remove "$view" "$priv/view.key"
+}
+
+# overlayfs marks a removed file with a whiteout, a character device in the
+# upper layer. The private sandbox lists the removed files.
+# 1: layer, 2: path in the layer
+whiteout() {
+	[ -c "$priv/$1/$2" ] || grep -qxF -- "$2" "$priv/$1.deleted" 2>/dev/null
+}
+
+# The files in the upper layer and the removed files.
+# 1: layer
+layer_list() {
+	(cd "$priv/$1" && find . -mindepth 1 ! -type d)
+	cat "$priv/$1.deleted" 2>/dev/null || true
 }
 
 # A new file in the download directory must have its sha256 in the files of
@@ -500,13 +957,14 @@ dl_export() {
 				continue
 			fi
 			violation "downloaded a file without a hash in its Makefile: dl/${file#./}"
-		elif [ -c "$priv/dl/$file" ]; then
+		elif whiteout dl "$file"; then
 			violation "removed the downloaded file dl/${file#./}"
 		elif ! cmp -s "$priv/dl/$file" "$dl_dir/$file"; then
 			violation "changed the downloaded file dl/${file#./}"
 		fi
 		rm -rf "$priv/dl/$file"
-	done < <(cd "$priv/dl" && find . -mindepth 1 ! -type d)
+	done < <(layer_list dl)
+	rm -f "$priv/dl.deleted"
 	[ "$violations" = 0 ] || fail "the download of the package breaks the rules, see $SB_DIR/violations.log"
 }
 
@@ -897,7 +1355,7 @@ bin_check() {
 
 	touch "$priv/bin.owned"
 	while read -r file; do
-		if [ -c "$priv/bin/$file" ]; then
+		if whiteout bin "$file"; then
 			[ -f "$bin_dir/$file" ] || continue
 			grep -qxF "$file" "$priv/bin.owned" && continue
 			name="$(apk_name "$bin_dir/$file")"
@@ -937,7 +1395,7 @@ apk_sign() {
 bin_export() {
 	local file real
 
-	(cd "$priv/bin" && find . -mindepth 1 ! -type d) > "$priv/bin.list"
+	layer_list bin > "$priv/bin.list"
 	bin_check
 	if [ "$violations" != 0 ]; then
 		while read -r file; do
@@ -948,10 +1406,12 @@ bin_export() {
 
 	while read -r file; do
 		real="$bin_dir/$file"
-		if [ -c "$priv/bin/$file" ]; then
+		if whiteout bin "$file"; then
 			rm -f "$real" "$priv/bin/$file"
+			echo "$file" >> "$priv/bin.removed"
 			continue
 		fi
+		echo "$file" >> "$priv/bin.exported"
 		case "$file" in
 		*.apk)
 			apk_sign "$priv/bin/$file"
@@ -963,9 +1423,35 @@ bin_export() {
 		mkdir -p "$(dirname "$real")"
 		mv -f "$priv/bin/$file" "$real"
 	done < "$priv/bin.list"
+	rm -f "$priv/bin.deleted"
+
+	# The private sandbox gives the next build a copy of these files.
+	touch "$priv/bin.exported" "$priv/bin.removed"
+	LC_ALL=C sort -u "$priv/bin.exported" |
+		{ grep -vxFf "$priv/bin.removed" || true; } > "$priv/bin.exported.new"
+	mv "$priv/bin.exported.new" "$priv/bin.exported"
+	rm -f "$priv/bin.removed"
+}
+
+# The layers of the two backends do not mix. A symlink of a private build
+# directory points to a real path, and in an upper layer of the overlay it
+# covers that path. Drop the layers and the private copies, and keep the
+# lists of the files that the package exported.
+backend_switch() {
+	local layer old
+
+	old="$(cat "$priv/backend" 2>/dev/null)" ||
+		if [ -d "$view" ]; then old=private; else old=overlay; fi
+	[ "$old" != "$backend" ] || return 0
+	for layer in $layers; do
+		tree_remove "$priv/$layer" "$priv/$layer.work"
+	done
+	tree_remove "$view" "$priv/staging.key" "$priv/deps.key" "$priv"/view.*
 }
 
 mkdir -p "$repo" "$priv/deps"
+backend_switch
+echo "$backend" > "$priv/backend"
 for layer in $layers; do
 	mkdir -p "$priv/$layer" "$priv/$layer.work"
 done
@@ -977,6 +1463,7 @@ goal="${target#host-}"
 # method runs the Go command of the host compiler package.
 deps="$(deps_available)"
 deps_populate
+[ "$backend" = overlay ] || private_prepare
 time_log setup
 
 # Only the download step has network access. It runs before the build step,
