@@ -882,7 +882,7 @@ sub gen_package_auxiliary() {
 		print "Source/$srcname/devpkg = 1\n";
 		# development packages are named <source>-dev, or
 		# <source>-<variant>-dev, so no other package may have these names
-		foreach my $devname (map { ("$_-dev", "$_-dev-sdk") } $srcname, map { "$srcname-$_" } sort keys %variants) {
+		foreach my $devname (map { "$_-dev" } $srcname, map { "$srcname-$_" } sort keys %variants) {
 			next unless $package{$devname};
 			warn sprintf "WARNING: Makefile '%s' has a package named '%s', this is the name of the development package of '%s'\n",
 				$package{$devname}{src}{makefile}, $devname, $srcname;
@@ -890,7 +890,7 @@ sub gen_package_auxiliary() {
 		# development packages go to the repository of their source
 		my ($repo) = map { $_->{repository} || () } @{$src->{packages}};
 		next unless $repo;
-		foreach my $devname (map { ("$_-dev", "$_-dev-sdk") } $srcname, map { "$srcname-$_" } sort keys %variants) {
+		foreach my $devname (map { "$_-dev" } $srcname, map { "$srcname-$_" } sort keys %variants) {
 			print "Package/$devname/subdir = $repo\n";
 		}
 	}

@@ -14,8 +14,9 @@
 #   Exit status: 0 if all needed packages were fetched, 1 if not.
 #
 # devpkg-reuse.sh stage <dir> <staging tree> <staging dir> <topdir> <name>...
-#   Copy the unpacked development packages to a staging tree, without the
-#   files the build creates again, and point their paths to this tree.
+#   Copy the unpacked development packages to a staging tree, with the files
+#   for the SDK below usr/share/devpkg/sdk/<name> at their place and without
+#   the files the build creates again, and point their paths to this tree.
 #
 # devpkg-reuse.sh install <unpacked package> <install dir> <name>
 #   Copy an unpacked package to its install directory, without the files
@@ -37,11 +38,21 @@ stage)
 	shift 5
 	for name in "$@"; do
 		[ -d "$dir/$name" ] || continue
+		sdk="usr/share/devpkg/sdk/$name"
 		tar -C "$dir/$name" --exclude=./pkginfo --exclude=./usr/share/devpkg -cf - . |
 			tar -C "$dest" -xf - || exit 1
+		if [ -d "$dir/$name/$sdk" ]; then
+			tar -C "$dir/$name/$sdk" --exclude=./pkginfo -cf - . |
+				tar -C "$dest" -xf - || exit 1
+		fi
 		list="$dir/$name/usr/share/devpkg/$name.relocate"
 		[ -f "$list" ] || continue
 		while read -r file; do
+			case "$file" in
+			"$sdk"/pkginfo/*) continue ;;
+			"$sdk"/*) file="${file#"$sdk"/}" ;;
+			usr/share/devpkg/*) continue ;;
+			esac
 			sed -i -e "s|@OPENWRT_STAGING_DIR@|$staging|g" -e "s|@OPENWRT_TOPDIR@|$topdir|g" \
 				"$dest/$file" || exit 1
 		done < "$list"

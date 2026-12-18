@@ -302,7 +302,7 @@ names_list() {
 	local src="${SB_SUBDIR##*/}" dev
 	for dev in "$src" ${SB_VARIANT:+"$src-$SB_VARIANT"}; do
 		[ "$dev" != "$src-__default" ] || continue
-		printf 'apk %s\n' "$dev-dev" "$dev-dev-sdk" >> "$priv/names.tmp"
+		printf 'apk %s\n' "$dev-dev" >> "$priv/names.tmp"
 	done
 
 	sort -u "$priv/names.tmp" > "$priv/names"

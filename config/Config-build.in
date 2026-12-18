@@ -85,8 +85,8 @@ menu "Global build settings"
 		  dependencies. They are stored next to the other packages of
 		  the source and can be installed on a device as well as to
 		  the staging directory of the SDK. What only the SDK needs,
-		  tools for the build host and unstripped libraries, goes to
-		  <source>-dev-sdk.
+		  tools for the build host and unstripped libraries, is in
+		  usr/share/devpkg/sdk/ of the package.
 
 	config DEVPKGS_REUSE
 		bool "Use prebuilt packages if their input is the same (EXPERIMENTAL)"

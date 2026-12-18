@@ -16,8 +16,6 @@
 
 set -e
 
-SDK_MARKER="openwrt-sdk-staging"
-
 [ $# -ge 4 ] || {
 	echo "usage: $0 <staging dir> <topdir> <repository>... -- <package>..." >&2
 	exit 1
@@ -65,11 +63,6 @@ fi
 
 mkdir -p "$STAGING"
 [ -d "$STAGING/lib/apk/db" ] || "$APK" "${APK_ARGS[@]}" add --initdb
-# <source>-dev-sdk packages, with the tools for the build host and the
-# unstripped libraries, are only installed where this marker is installed
-# (install-if)
-grep -qs "^$SDK_MARKER\(=\|\$\)" "$STAGING/etc/apk/world" || \
-	"$APK" "${APK_ARGS[@]}" add --force-non-repository --virtual "$SDK_MARKER"
 
 "$APK" "${APK_ARGS[@]}" "${REPOS[@]}" add "$@"
 
@@ -83,4 +76,12 @@ for list in "$STAGING"/usr/share/devpkg/*.relocate; do
 		sed -i -e "s|@OPENWRT_STAGING_DIR@|$STAGING|g" \
 			-e "s|@OPENWRT_TOPDIR@|$TOPDIR|g" "$STAGING/$file"
 	done < "$list"
+done
+
+# The files for the SDK: the unstripped copies of the files of the runtime
+# packages, the tools for the build host and the package information. They
+# replace the files that apk installed from the runtime packages.
+for dir in "$STAGING"/usr/share/devpkg/sdk/*/; do
+	[ -d "$dir" ] || continue
+	cp -a --remove-destination "$dir." "$STAGING/"
 done
