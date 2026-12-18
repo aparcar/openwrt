@@ -13,6 +13,8 @@
 #              SB_STAGING_DIR SB_BUILD_DIR SB_TMP_DIR SB_HOST_DIR SB_DL_DIR
 #              SB_HOSTPKG_DIR SB_HOST_BUILD_DIR
 #              SB_SIGN_KEY
+#              SB_RO_DIRS (directories outside of the tree to read, the
+#              local repositories of prebuilt packages)
 #              SB_DL_TIMEOUT (seconds for the download step, default 3600)
 
 set -e -o pipefail
@@ -54,6 +56,11 @@ root_args_set() {
 			exit "$setup_error"
 		}
 		args+=(--ro-bind "$real" "$real")
+	done
+	for entry in $SB_RO_DIRS; do
+		if [ -d "$entry" ]; then
+			args+=(--ro-bind "$entry" "$entry")
+		fi
 	done
 }
 

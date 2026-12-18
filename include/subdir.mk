@@ -79,6 +79,12 @@ ifdef CONFIG_PKG_BUILD_SANDBOX
   # 1: subdir, 2: target, 3: build type
   sandbox_use = $(and $(filter package/%,$(1)),$(if $(3),$(filter package/feeds/%,$(1)),1))
 
+  # The local repositories of prebuilt packages and their keys outside of
+  # the tree (include/package-dev.mk)
+  sandbox_ro_dirs = $(foreach dir,$(call qstrip,$(CONFIG_DEVPKGS_REUSE_REPOS) \
+	$(CONFIG_DEVPKGS_REUSE_KEYS) $(CONFIG_SDK_DEVPKGS_REPOS) $(CONFIG_SDK_DEVPKGS_KEYS)), \
+	$(if $(findstring ://,$(dir)),,$(filter /%,$(dir))))
+
   # 1: subdir, 2: build variant, 3: build type
   sandbox_make = env \
 	SB_ID="$(call sandbox_id,$(1),$(2),$(3))" \
@@ -96,6 +102,7 @@ ifdef CONFIG_PKG_BUILD_SANDBOX
 	SB_TMP_DIR="$(TMP_DIR)" \
 	SB_HOST_DIR="$(STAGING_DIR_HOST)" \
 	SB_SIGN_KEY="$(if $(CONFIG_SIGN_EACH_PACKAGE),$(BUILD_KEY_APK_SEC))" \
+	SB_RO_DIRS="$(sandbox_ro_dirs)" \
 	$(SCRIPT_DIR)/sandbox-run.sh
 endif
 
