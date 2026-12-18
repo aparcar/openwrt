@@ -43,7 +43,9 @@ interface() {
 	cd "$tree" || exit 1
 	stripped="$(mktemp)"
 	trap 'rm -f "$stripped"' EXIT
-	find . ! -type d ! -path './usr/share/devpkg/*' | sort | while IFS= read -r file; do
+	# The symbols of kernel modules are only in the tree if the build reused
+	# the packages of the source: the build writes them after this hash.
+	find . ! -type d ! -path './usr/share/devpkg/*' ! -path './symvers/*' | sort | while IFS= read -r file; do
 		if [ -L "$file" ]; then
 			target="$(readlink "$file")"
 			echo "link:${target//$staging/@S@} $file"

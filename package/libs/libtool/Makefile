@@ -38,6 +38,8 @@ define Build/InstallDev
 	$(MAKE) -C $(PKG_BUILD_DIR) \
 		bindir="$(2)/libltdl/bin" \
 		datadir="$(2)/libltdl/share" \
+		mandir="$(2)/libltdl/share/man" \
+		infodir="$(2)/libltdl/share/info" \
 		prefix="$(2)/libltdl" \
 		exec_prefix="$(2)/libltdl" \
 		install

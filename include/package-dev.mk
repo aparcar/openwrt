@@ -3,8 +3,10 @@
 # Development packages
 #
 # A development package holds everything a source package stages for other
-# packages to build against, that is the result of its Build/InstallDev:
-# headers, libraries, pkg-config files and *-config scripts. Its paths are
+# packages to build against: the result of its Build/InstallDev (headers,
+# libraries, pkg-config files and *-config scripts), the information of its
+# packages that packing a package depending on them needs, and the symbols
+# of its kernel modules. Every source package has one. Its paths are
 # relative to $(STAGING_DIR), which matches the root of a device, so it is
 # installed to an SDK with "apk add --root $(STAGING_DIR)" and to a device
 # with "apk add". It depends on the development packages of all target
@@ -37,9 +39,8 @@
 # 1 if Build/InstallDev stages anything for other packages: it, or a
 # Build/InstallDev/<name> it uses, writes to $(1) or $(2). The default of
 # cmake.mk stages if CMAKE_INSTALL is set. Bootloaders and firmware use
-# Build/InstallDev for $(STAGING_DIR_IMAGE) only, they do not get
-# development packages. Used for the metadata (Build-Dev, see
-# package-dumpinfo.mk) and the build, so both agree.
+# Build/InstallDev for $(STAGING_DIR_IMAGE) only, their packages cannot be
+# reused, as the images are not in a package.
 DEVPKG_INSTALLDEV = $(value Build/InstallDev) \
 	$(foreach var,$(filter Build/InstallDev/%,$(.VARIABLES)), \
 		$(if $(findstring $(var),$(value Build/InstallDev)),$(value $(var))))
@@ -51,7 +52,9 @@ DEVPKG_STAGES = $(if $(strip \
 DEVPKG_SRCNAME := $(PKG_DIR_NAME)
 DEVPKG_NAME := $(DEVPKG_SRCNAME)$(if $(BUILD_VARIANT),-$(BUILD_VARIANT))-dev
 DEVPKG_SDK_DIR := usr/share/devpkg/sdk/$(DEVPKG_NAME)
-DEVPKG_VERSION = $(if $(PKG_VERSION),$(PKG_VERSION)$(if $(PKG_RELEASE),-r$(PKG_RELEASE)),$(PKG_RELEASE))
+# PKG_DEV_VERSION is the version of a source package without PKG_VERSION and
+# PKG_RELEASE, for example of package/kernel/linux.
+DEVPKG_VERSION = $(or $(PKG_DEV_VERSION),$(if $(PKG_VERSION),$(PKG_VERSION)$(if $(PKG_RELEASE),-r$(PKG_RELEASE)),$(PKG_RELEASE)))
 DEVPKG_DIR = $(call FeedPackageDir,$(DEVPKG_NAME))
 DEVPKG_FILE = $(DEVPKG_DIR)/$(DEVPKG_NAME)-$(DEVPKG_VERSION).apk
 DEVPKG_TMP_DIR := $(TMP_DIR)/devpkg-$(DEVPKG_NAME)
@@ -141,11 +144,17 @@ define Build/DevPackage
 	done | sort -u > $(DEVPKG_TMP_DIR)/runtime
 	mkdir -p $(DEVPKG_TMP_DIR)/sdk/$(patsubst $(STAGING_DIR)/%,%,$(PKG_INFO_DIR))
 	for name in $$(DEVPKG_PKGINFO); do \
-		for file in $(PKG_INFO_DIR)/$$$$name.provides $(PKG_INFO_DIR)/$$$$name.version; do \
+		for file in $(PKG_INFO_DIR)/$$$$name.provides $(PKG_INFO_DIR)/$$$$name.version \
+				$(PKG_INFO_DIR)/$$$$name.missing; do \
 			[ ! -f "$$$$file" ] || \
 				cp "$$$$file" $(DEVPKG_TMP_DIR)/sdk/$(patsubst $(STAGING_DIR)/%,%,$(PKG_INFO_DIR))/; \
 		done; \
 	done
+	$(if $(PKG_SYMVERS_DIR), \
+		if [ -f $(PKG_SYMVERS_DIR)/$(PKG_NAME).symvers ]; then \
+			mkdir -p $(DEVPKG_TMP_DIR)/sdk/symvers; \
+			cp $(PKG_SYMVERS_DIR)/$(PKG_NAME).symvers $(DEVPKG_TMP_DIR)/sdk/symvers/; \
+		fi)
 	find $(DEVPKG_TMP_DIR)/target $(DEVPKG_TMP_DIR)/sdk -mindepth 1 -depth -type d -empty -delete
 	if [ -n "$$$$(ls -A $(DEVPKG_TMP_DIR)/sdk)" ]; then \
 		mkdir -p $(DEVPKG_TMP_DIR)/target/$(DEVPKG_SDK_DIR); \
@@ -237,10 +246,9 @@ DEVPKG_INPUT_HASH = $(eval DEVPKG_INPUT_HASH := $(shell \
 
 # A hook of Build/InstallDev. 1: staging tree
 define DevPackage/InterfaceHash
-	$(if $(DEVPKG_STAGES), \
-		mkdir -p $(1)/$(DEVPKG_INPUT_DIR) && \
-		$(SCRIPT_DIR)/devpkg-hash.sh interface $(1) $(TARGET_CROSS) $(STAGING_DIR) $(TOPDIR) \
-			> $(1)/$(DEVPKG_INPUT_DIR)/$(DEVPKG_NAME))
+	mkdir -p $(1)/$(DEVPKG_INPUT_DIR) && \
+	$(SCRIPT_DIR)/devpkg-hash.sh interface $(1) $(TARGET_CROSS) $(STAGING_DIR) $(TOPDIR) \
+		> $(1)/$(DEVPKG_INPUT_DIR)/$(DEVPKG_NAME)
 endef
 
 ifneq ($(CONFIG_DEVPKGS),)
@@ -298,7 +306,7 @@ define DevPackage/Reuse
 		$(call devpkg_keys,$(CONFIG_DEVPKGS_REUSE_KEYS)) \
 		$(SCRIPT_DIR)/devpkg-reuse.sh fetch $(DEVPKG_REUSE_DIR) $(DEVPKG_INPUT_HASH) \
 			$(DEVPKG_REUSE_REPOS) -- $$(DEVPKG_RUNTIME) \
-			$(if $(DEVPKG_STAGES),$(DEVPKG_NAME):$(DEVPKG_NAME)=$(DEVPKG_VERSION)); then \
+			$(DEVPKG_NAME):$(DEVPKG_NAME)=$(DEVPKG_VERSION); then \
 		echo 'DEVPKG_REUSE_HIT := 1' > $$@; \
 	else \
 		: > $$@; \

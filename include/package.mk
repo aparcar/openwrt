@@ -322,11 +322,10 @@ define Build/CoreTargets
 
   ifdef Build/InstallDev
     $(_pkg_target)compile: $(STAMP_INSTALLED)
-    ifneq ($(CONFIG_DEVPKGS),)
-      ifneq ($(DEVPKG_STAGES),)
-        $(Build/DevPackage)
-      endif
-    endif
+  endif
+  ifneq ($(CONFIG_DEVPKGS),)
+    $(_pkg_target)compile: $(STAMP_INSTALLED)
+    $(Build/DevPackage)
   endif
 
   $(_pkg_target)prepare: $(STAMP_PREPARED)

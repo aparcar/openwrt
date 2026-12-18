@@ -78,9 +78,9 @@ menu "Global build settings"
 		depends on USE_APK
 		default n
 		help
-		  For every source package that stages files for other
-		  packages to build against (Build/InstallDev), create a
-		  development package <source>-dev holding these files, its
+		  For every source package, create a development package
+		  <source>-dev of what it stages for other packages to build
+		  against (Build/InstallDev, package information), its
 		  dependencies are the development packages of the build
 		  dependencies. They are stored next to the other packages of
 		  the source and can be installed on a device as well as to
