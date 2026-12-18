@@ -807,11 +807,14 @@ sub gen_package_source() {
 # that is the sources behind the runtime dependencies of its binary
 # packages plus its (non-host) build dependencies. Only sources that stage
 # files (define Build/InstallDev) have a development package.
-sub src_dev_depends($) {
-	my $src = shift;
+# 1: source package, 2: build variant, without it all packages
+sub src_dev_depends($;$) {
+	my ($src, $variant) = @_;
 	my %devdeps;
 
 	foreach my $pkg (@{$src->{packages}}) {
+		# a package of another variant is not built with this one
+		next if (defined($variant) && $pkg->{variant} && $pkg->{variant} ne $variant);
 		# work on copies, the metadata is still used by the caller
 		foreach my $depspec (@{$pkg->{depends}}) {
 			my $dep = $depspec;
@@ -869,11 +872,16 @@ sub gen_package_auxiliary() {
 		# on it and the SDK installs it with CONFIG_SDK_DEVPKGS
 		my @devdeps = src_dev_depends($src);
 		print "Source/$srcname/devdepends = @devdeps\n";
+		# each build variant needs the dependencies of its packages only
+		my %variants = map { $_->{variant} ? ($_->{variant} => 1) : () } @{$src->{packages}};
+		foreach my $variant (sort keys %variants) {
+			@devdeps = src_dev_depends($src, $variant);
+			print "Source/$srcname/$variant/devdepends = @devdeps\n";
+		}
 		next unless $src->{hasdev};
 		print "Source/$srcname/devpkg = 1\n";
 		# development packages are named <source>-dev, or
 		# <source>-<variant>-dev, so no other package may have these names
-		my %variants = map { $_->{variant} ? ($_->{variant} => 1) : () } @{$src->{packages}};
 		foreach my $devname (map { ("$_-dev", "$_-dev-sdk") } $srcname, map { "$srcname-$_" } sort keys %variants) {
 			next unless $package{$devname};
 			warn sprintf "WARNING: Makefile '%s' has a package named '%s', this is the name of the development package of '%s'\n",

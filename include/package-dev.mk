@@ -61,7 +61,11 @@ DEVPKG_DIR = $(call FeedPackageDir,$(DEVPKG_NAME))
 DEVPKG_FILE = $(DEVPKG_DIR)/$(DEVPKG_NAME)-$(DEVPKG_VERSION).apk
 DEVPKG_SDK_FILE = $(DEVPKG_DIR)/$(DEVPKG_SDK_NAME)-$(DEVPKG_VERSION).apk
 DEVPKG_TMP_DIR := $(TMP_DIR)/devpkg-$(DEVPKG_NAME)
-DEVPKG_DEPENDS = $(strip $(Source/$(DEVPKG_SRCNAME)/devdepends))
+# The development packages of the build dependencies, those of one build
+# variant if it is one
+DEVPKG_DEPENDS = $(strip $(if $(BUILD_VARIANT), \
+	$(Source/$(DEVPKG_SRCNAME)/$(BUILD_VARIANT)/devdepends), \
+	$(Source/$(DEVPKG_SRCNAME)/devdepends)))
 DEVPKG_SDK_MARKER := openwrt-sdk-staging
 DEVPKG_STAGING_PLACEHOLDER := @OPENWRT_STAGING_DIR@
 DEVPKG_TOPDIR_PLACEHOLDER := @OPENWRT_TOPDIR@
