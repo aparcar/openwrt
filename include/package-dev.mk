@@ -39,6 +39,20 @@
 # them to /, in an SDK scripts/devpkg-install.sh points them to its tree.
 # Absolute symlinks into $(STAGING_DIR) are made relative.
 
+# 1 if Build/InstallDev stages anything for other packages: it, or a
+# Build/InstallDev/<name> it uses, writes to $(1) or $(2). The default of
+# cmake.mk stages if CMAKE_INSTALL is set. Bootloaders and firmware use
+# Build/InstallDev for $(STAGING_DIR_IMAGE) only, they do not get
+# development packages. Used for the metadata (Build-Dev, see
+# package-dumpinfo.mk) and the build, so both agree.
+DEVPKG_INSTALLDEV = $(value Build/InstallDev) \
+	$(foreach var,$(filter Build/InstallDev/%,$(.VARIABLES)), \
+		$(if $(findstring $(var),$(value Build/InstallDev)),$(value $(var))))
+DEVPKG_STAGES = $(if $(strip \
+	$(if $(findstring $$(CMAKE_INSTALL),$(value Build/InstallDev)), \
+		$(CMAKE_INSTALL), \
+		$(or $(findstring $$(1),$(DEVPKG_INSTALLDEV)),$(findstring $$(2),$(DEVPKG_INSTALLDEV))))),1)
+
 DEVPKG_SRCNAME := $(PKG_DIR_NAME)
 DEVPKG_NAME := $(DEVPKG_SRCNAME)$(if $(BUILD_VARIANT),-$(BUILD_VARIANT))-dev
 DEVPKG_SDK_NAME := $(DEVPKG_NAME)-sdk
