@@ -27,7 +27,10 @@
 # Build variants use <source>-<variant>-dev, providing <source>-dev. No
 # other package may use these names; PKG_DEV_PROVIDES adds more names, for
 # example those of development packages it replaced. Development packages
-# are stored in the repository of the packages of their source.
+# are stored in a repository of their own next to the repository of the
+# packages of their source, <repository>-dev (base-dev, packages-dev, the
+# packages-dev of a target), so that a device and the image build do not
+# see them. To install one, add both repositories.
 #
 # Absolute paths of the build tree in text files are replaced by
 # @OPENWRT_STAGING_DIR@ (for $(STAGING_DIR)) and @OPENWRT_TOPDIR@ (for the
@@ -55,7 +58,7 @@ DEVPKG_SDK_DIR := usr/share/devpkg/sdk/$(DEVPKG_NAME)
 # PKG_DEV_VERSION is the version of a source package without PKG_VERSION and
 # PKG_RELEASE, for example of package/kernel/linux.
 DEVPKG_VERSION = $(or $(PKG_DEV_VERSION),$(if $(PKG_VERSION),$(PKG_VERSION)$(if $(PKG_RELEASE),-r$(PKG_RELEASE)),$(PKG_RELEASE)))
-DEVPKG_DIR = $(call FeedPackageDir,$(DEVPKG_NAME))
+DEVPKG_DIR = $(call FeedPackageDir,$(DEVPKG_NAME))-dev
 DEVPKG_FILE = $(DEVPKG_DIR)/$(DEVPKG_NAME)-$(DEVPKG_VERSION).apk
 DEVPKG_TMP_DIR := $(TMP_DIR)/devpkg-$(DEVPKG_NAME)
 # The development packages of the build dependencies, those of one build
@@ -202,8 +205,9 @@ ifneq ($(CONFIG_SDK_DEVPKGS)$(CONFIG_DEVPKGS_REUSE),)
 endif
 
 DEVPKG_REPOS_DEFAULT = \
-	$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
-	$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed))
+	$(foreach r,$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
+		$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed)), \
+		$(r) $(r)-dev)
 # 1: repositories (config string): URLs or directories of a packages.adb,
 # a relative directory is relative to $(TOPDIR). Without any, the
 # repositories of this release on $(VERSION_REPO).

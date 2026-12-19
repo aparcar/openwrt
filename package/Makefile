@@ -30,8 +30,9 @@ ifneq ($(CONFIG_SDK_DEVPKGS),)
     include $(INCLUDE_DIR)/version.mk
     # As DEVPKG_SDK_REPOS of include/package-dev.mk
     SANDBOX_DEVPKG_REPOS := $(foreach repo,$(or $(call qstrip,$(CONFIG_SDK_DEVPKGS_REPOS)), \
-	$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
-	$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed))), \
+	$(foreach r,$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
+		$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed)), \
+		$(r) $(r)-dev)), \
 	$(if $(or $(findstring ://,$(repo)),$(filter /%,$(repo))),$(repo),$(TOPDIR)/$(repo)))
     SANDBOX_DEVPKG_KEYS := $(foreach dir,$(call qstrip,$(CONFIG_SDK_DEVPKGS_KEYS)),$(if $(filter /%,$(dir)),$(dir),$(TOPDIR)/$(dir)))
   endif
@@ -223,9 +224,9 @@ endif
 $(curdir)/index: FORCE
 	@echo Generating package index...
 ifneq ($(CONFIG_USE_APK),)
-	@for d in $(PACKAGE_SUBDIRS); do \
+	@for d in $(PACKAGE_SUBDIRS) $(DEVPKG_SUBDIRS); do \
 		set -e; \
-		mkdir -p $$d; \
+		case "$$d" in *-dev) [ -d $$d ] || continue ;; *) mkdir -p $$d ;; esac; \
 		cd $$d || continue; \
 		ls *.apk >/dev/null 2>&1 || continue; \
 		if [ -f packages.adb ] && [ -f index.json ] && [ -f Packages.manifest ] && \

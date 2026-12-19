@@ -111,7 +111,9 @@ menu "Global build settings"
 		  Space separated list of repositories, the URL of a
 		  repository (the directory of its packages.adb) or a local
 		  directory with a packages.adb, relative to the build tree or
-		  absolute. Empty means the repositories of this release on
+		  absolute. The development packages of a repository are in
+		  <repository>-dev (base-dev next to base): give both.
+		  Empty means the repositories of this release on
 		  the download server.
 
 	config DEVPKGS_REUSE_KEYS

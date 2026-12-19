@@ -13,6 +13,9 @@ ifneq ($(CONFIG_PER_FEED_REPO),)
   PACKAGE_SUBDIRS += $(OUTPUT_DIR)/packages/$(ARCH_PACKAGES)/base
   PACKAGE_SUBDIRS += $(foreach FEED,$(FEEDS_AVAILABLE),$(OUTPUT_DIR)/packages/$(ARCH_PACKAGES)/$(FEED))
 endif
+# The development packages of each repository are in a repository of their
+# own (include/package-dev.mk), which images do not use.
+DEVPKG_SUBDIRS=$(addsuffix -dev,$(PACKAGE_SUBDIRS))
 
 opkg_package_files = $(wildcard \
 	$(foreach dir,$(PACKAGE_SUBDIRS), \
