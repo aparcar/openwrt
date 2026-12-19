@@ -355,7 +355,9 @@ BUILD_KEY=$(TOPDIR)/key-build
 BUILD_KEY_APK_SEC=$(TOPDIR)/private-key.pem
 BUILD_KEY_APK_PUB=$(TOPDIR)/public-key.pem
 
-FAKEROOT:=$(STAGING_DIR_HOST)/bin/fakeroot
+# faked-pool honours FAKED_PORTS, see tools/fakeroot/files/faked-pool
+FAKEROOT:=$(STAGING_DIR_HOST)/bin/fakeroot \
+	$(if $(wildcard $(STAGING_DIR_HOST)/bin/faked-pool),-f $(STAGING_DIR_HOST)/bin/faked-pool)
 
 TARGET_AR:=$(TARGET_CROSS)gcc-ar
 TARGET_RANLIB:=$(TARGET_CROSS)gcc-ranlib

@@ -6,7 +6,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=fakeroot
 PKG_VERSION:=2.1.4
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)_$(PKG_VERSION).orig.tar.xz
 PKG_SOURCE_URL:=@DEBIAN/pool/main/f/fakeroot
@@ -30,8 +30,14 @@ HOST_CONFIGURE_VARS += \
 HOST_CONFIGURE_ARGS += \
 	--with-ipc=tcp
 
+define Host/Install
+	$(call Host/Install/Default)
+	$(INSTALL_BIN) ./files/faked-pool $(STAGING_DIR_HOST)/bin/
+endef
+
 define Host/Uninstall
 	-$(call Host/Compile/Default,uninstall SUBDIRS='scripts test')
+	rm -f $(STAGING_DIR_HOST)/bin/faked-pool
 endef
 
 $(eval $(call HostBuild))
