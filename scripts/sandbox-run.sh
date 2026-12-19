@@ -588,6 +588,11 @@ devpkgs_fetch() {
 		cat "$tmp/log" >&2
 		fail "apk cannot create a database in $tmp/root"
 	}
+	# The indexes of the repositories, once for all the calls below
+	"$apk" "${apk_args[@]}" "${repos[@]}" update > "$tmp/log" 2>&1 || {
+		cat "$tmp/log" >&2
+		fail "cannot read the indexes of$(printf ' %s' $SB_DEVPKG_REPOS)"
+	}
 	for dep in "${missing[@]}"; do
 		"$apk" "${apk_args[@]}" "${add_args[@]}" "${repos[@]}" add --simulate "$dep" \
 			> "$tmp/log" 2>&1 || {
