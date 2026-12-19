@@ -153,7 +153,7 @@ define Build/DevPackage
 	mkdir -p $(DEVPKG_TMP_DIR)/sdk/$(patsubst $(STAGING_DIR)/%,%,$(PKG_INFO_DIR))
 	for name in $$(DEVPKG_PKGINFO); do \
 		for file in $(PKG_INFO_DIR)/$$$$name.provides $(PKG_INFO_DIR)/$$$$name.version \
-				$(PKG_INFO_DIR)/$$$$name.missing; do \
+				$(PKG_INFO_DIR)/$$$$name.missing $(PKG_INFO_DIR)/$$$$name.license; do \
 			[ ! -f "$$$$file" ] || \
 				cp "$$$$file" $(DEVPKG_TMP_DIR)/sdk/$(patsubst $(STAGING_DIR)/%,%,$(PKG_INFO_DIR))/; \
 		done; \

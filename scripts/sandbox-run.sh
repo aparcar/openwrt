@@ -1069,7 +1069,7 @@ staging_path_check() {
 	local file="${1#./}" name
 
 	case "$file" in
-	pkginfo/*.version|pkginfo/*.provides|pkginfo/*.missing)
+	pkginfo/*.version|pkginfo/*.provides|pkginfo/*.missing|pkginfo/*.license)
 		name="${file#pkginfo/}"
 		name_allowed info "${name%.*}" ||
 			violation "package information of another package: $file"
