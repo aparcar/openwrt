@@ -122,6 +122,7 @@ $(shell ( \
 	cat $(PACKAGE_DIR_ALL)/packages.adb $(TOPDIR)/.config $(STAGING_DIR_HOST)/bin/apk \
 		$(STAGING_DIR_HOST)/bin/tar $(STAGING_DIR_HOST)/bin/libdeflate-gzip \
 		$(if $(CONFIG_USE_MKLIBS),$(SCRIPT_DIR)/rstrip.sh) \
+		$(if $(CONFIG_TARGET_ROOTFS_MINIFY_SCRIPTS),$(SCRIPT_DIR)/minify-scripts.py) \
 		$(INCLUDE_DIR)/rootfs.mk $(TOPDIR)/package/Makefile; \
 	[ ! -d $(TOPDIR)/files ] || ( cd $(TOPDIR)/files && \
 		find . -printf '%p %y %m %l\n' | LC_ALL=C sort && \

@@ -328,8 +328,9 @@ class ShellMinifier:
                     # two words
                     self.emit(" ")
                 elif prev_word:
-                    if c in "<>" and prev.isdigit():
-                        # "echo 2 >f" is not "echo 2>f"
+                    if c in "<>&" and prev.isdigit():
+                        # "echo 2 >f" is not "echo 2>f", and busybox ash
+                        # reads "flock 1000&>f" as a redirection of fd 1000
                         self.emit(" ")
                     elif c == "(":
                         # "! (" is not "!(", an extglob pattern in bash
