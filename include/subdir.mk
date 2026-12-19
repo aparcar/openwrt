@@ -76,6 +76,13 @@ ifdef CONFIG_PKG_BUILD_SANDBOX
 	$(foreach dep,$(patsubst %/compile,%,$(filter-out %/host/compile,$(filter package/%/compile,$(1)))),$(foreach variant,$(call sandbox_variants_pick,$(dep),$(call sandbox_variants_wanted,$(2),$(3),$(dep)),$(2)),$(call sandbox_id,$(dep),$(variant))-dev)) \
 	$(foreach dep,$(patsubst %/host/compile,%,$(filter package/feeds/%/host/compile,$(1))),$(call sandbox_id,$(dep),,host)-dev))
 
+  # With CONFIG_SDK_DEVPKGS the SDK does not build the dependencies that
+  # have development packages (package/Makefile): the names of these, as
+  # include/package-dev.mk names them, for the variants the consumer needs.
+  # 1: dropped make dependencies of the package, 2: variant-deps, 3: variant
+  sandbox_devdeps = $(sort \
+	$(foreach dep,$(patsubst %/compile,%,$(1)),$(foreach variant,$(call sandbox_variants_pick,$(dep),$(call sandbox_variants_wanted,$(2),$(3),$(dep)),$(2)),$(notdir $(dep))$(if $(filter-out __default,$(variant)),-$(variant))-dev)))
+
   # 1: subdir, 2: target, 3: build type
   sandbox_use = $(and $(filter package/%,$(1)),$(if $(3),$(filter package/feeds/%,$(1)),1))
 
@@ -104,6 +111,10 @@ ifdef CONFIG_PKG_BUILD_SANDBOX
 	SB_SIGN_KEY="$(if $(CONFIG_SIGN_EACH_PACKAGE),$(BUILD_KEY_APK_SEC))" \
 	SB_RO_DIRS="$(sandbox_ro_dirs)" \
 	SB_BACKEND="$(SANDBOX_BACKEND)" \
+	SB_DEVDEPS="$(if $(3),,$($(1)/sandbox-devdeps/$(or $(2),__default)))" \
+	SB_DEVPKG_REPOS="$(SANDBOX_DEVPKG_REPOS)" \
+	SB_DEVPKG_KEYS="$(SANDBOX_DEVPKG_KEYS)" \
+	SB_ARCH="$(ARCH_PACKAGES)" \
 	$(SCRIPT_DIR)/sandbox-run.sh
 endif
 
@@ -161,6 +172,7 @@ define subdir
     $(call warn,$(1),d,BD $(1)/$(bd))
     $(if $(CONFIG_PKG_BUILD_SANDBOX),$(foreach variant,$(call subdir_variants,$(1)/$(bd)),
       $(1)/$(bd)/sandbox-deps/$(variant):=$(call sandbox_deps,$($(1)/$(bd)/compile),$($(1)/$(bd)/variant-deps),$(variant)) $(call sandbox_self_deps,$(1)/$(bd),$($(1)/$(bd)/variant-deps),$(variant))
+      $(1)/$(bd)/sandbox-devdeps/$(variant):=$(call sandbox_devdeps,$($(1)/$(bd)/compile-devpkg),$($(1)/$(bd)/variant-deps),$(variant))
     ))
     $(if $(CONFIG_PKG_BUILD_SANDBOX),$(1)/$(bd)/host/sandbox-deps:=$(call sandbox_deps,$($(1)/$(bd)/host/compile)))
     $(foreach target,$(SUBTARGETS) $($(1)/subtargets),

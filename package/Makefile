@@ -18,9 +18,23 @@ ifneq ($(CONFIG_SDK_DEVPKGS),)
   # packages, these are installed instead (include/package-dev.mk). Host
   # builds and sources without development packages, like the toolchain,
   # are still built.
+  # The sandbox takes the development packages of the dropped dependencies
+  # from the repositories (scripts/sandbox-run.sh), the others are installed
+  # while the Makefile of a package is read (include/package-dev.mk).
   devpkg_keep_dep = $(if $(or $(filter %/host/compile,$(1)),$(if $(Source/$(notdir $(1:%/compile=%))/devpkg),,1)),$(1))
   $(foreach dir,$(sort $(package-) $(package-y) $(package-m)), \
+    $(eval $(curdir)/$(dir)/compile-devpkg := $(foreach dep,$($(curdir)/$(dir)/compile),$(if $(call devpkg_keep_dep,$(dep)),,$(dep)))) \
     $(eval $(curdir)/$(dir)/compile := $(foreach dep,$($(curdir)/$(dir)/compile),$(call devpkg_keep_dep,$(dep)))))
+
+  ifneq ($(CONFIG_PKG_BUILD_SANDBOX),)
+    include $(INCLUDE_DIR)/version.mk
+    # As DEVPKG_SDK_REPOS of include/package-dev.mk
+    SANDBOX_DEVPKG_REPOS := $(foreach repo,$(or $(call qstrip,$(CONFIG_SDK_DEVPKGS_REPOS)), \
+	$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
+	$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed))), \
+	$(if $(or $(findstring ://,$(repo)),$(filter /%,$(repo))),$(repo),$(TOPDIR)/$(repo)))
+    SANDBOX_DEVPKG_KEYS := $(foreach dir,$(call qstrip,$(CONFIG_SDK_DEVPKGS_KEYS)),$(if $(filter /%,$(dir)),$(dir),$(TOPDIR)/$(dir)))
+  endif
 endif
 
 $(curdir)/autoremove:=1

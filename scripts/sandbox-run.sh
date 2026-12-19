@@ -506,6 +506,180 @@ store_dir() {
 	echo "$dir"
 }
 
+# With CONFIG_SDK_DEVPKGS the SDK does not build the build dependencies
+# that have development packages (package/Makefile), SB_DEVDEPS names
+# these. The sandbox takes them, and the development packages that they
+# depend on, from the repositories in SB_DEVPKG_REPOS to its own repository,
+# and the build gets them as the dev packages of the dependencies that the
+# SDK built. A development package that a build of the SDK made is not
+# taken from a repository.
+
+# 1: name of a dev package, or a name that one of the repository provides
+devpkg_resolve() {
+	if [ -f "$repo/$1.apk" ]; then
+		echo "$1"
+	elif [ -f "$repo/$1.provider" ]; then
+		cat "$repo/$1.provider"
+	else
+		return 1
+	fi
+}
+
+# The fields of a package: "name <name>", "depend <name>", "provide <name>"
+# and "tag <tag>".
+# 1: package file
+devpkg_fields() {
+	"$apk" adbdump "$1" < /dev/null 2>/dev/null | awk '
+		/^info:/ { info = 1; next }
+		/^[^ ]/ { info = 0 }
+		!info { next }
+		/^  [a-z-]*:/ { field = $1; sub(/:$/, "", field) }
+		field == "name" && /^  name: / { print "name " $2 }
+		/^    - / && (field == "depends" || field == "provides" || field == "tags") {
+			value = $2
+			if (field != "tags")
+				sub(/[<>=~].*/, "", value)
+			print substr(field, 1, length(field) - 1) " " value
+		}
+	'
+}
+
+devpkgs_fetch() {
+	local name file fields dep dir tmp="$priv/fetch"
+	local -a apk_args=() add_args=() repos=() missing=() names=() fetched=()
+
+	[ -n "$SB_DEVDEPS" ] || return 0
+	lock_take
+	for name in $SB_DEVDEPS; do
+		devpkg_resolve "$name" > /dev/null || missing+=("$name")
+	done
+	if [ "${#missing[@]}" = 0 ]; then
+		lock_release
+		return 0
+	fi
+
+	for name in $SB_DEVPKG_REPOS; do
+		case "$name" in
+		*://*) repos+=(--repository "${name%/packages.adb}/packages.adb") ;;
+		*)
+			[ -f "$name/packages.adb" ] || fail "no packages.adb in the repository $name"
+			repos+=(--repository "$name/packages.adb")
+			;;
+		esac
+	done
+	apk_args=(--root "$tmp/root" --arch "$SB_ARCH" --cache-dir "$tmp/cache" --no-interactive
+		--repositories-file /dev/null)
+	if [ -n "$SB_DEVPKG_KEYS" ]; then
+		apk_args+=(--keys-dir "$SB_DEVPKG_KEYS")
+	else
+		apk_args+=(--allow-untrusted)
+	fi
+	add_args=(--no-scripts)
+	[ "$(id -u)" = 0 ] || add_args+=(--usermode)
+
+	# The solver of apk picks the packages, as it would install them
+	# without the sandbox: what the development packages depend on, and one
+	# of the providers of a name that more than one package provides. The
+	# build variants of a source provide the same name, so the solver takes
+	# one dependency at a time.
+	rm -rf "$tmp"
+	mkdir -p "$tmp/root" "$tmp/out" "$tmp/cache"
+	"$apk" "${apk_args[@]}" "${add_args[@]}" add --initdb > "$tmp/log" 2>&1 || {
+		cat "$tmp/log" >&2
+		fail "apk cannot create a database in $tmp/root"
+	}
+	for dep in "${missing[@]}"; do
+		"$apk" "${apk_args[@]}" "${add_args[@]}" "${repos[@]}" add --simulate "$dep" \
+			> "$tmp/log" 2>&1 || {
+				cat "$tmp/log" >&2
+				fail "cannot take the development package $dep from$(printf ' %s' $SB_DEVPKG_REPOS)"
+			}
+		for name in $(sed -n 's/^( *[0-9]*\/[0-9]*) Installing \([^ ]*\) (.*/\1/p' "$tmp/log"); do
+			# Development packages are named <source>[-<variant>]-dev.
+			case "$name" in *-dev) ;; *) continue ;; esac
+			[ -f "$repo/$name.apk" ] || [[ " ${names[*]} " == *" $name "* ]] ||
+				names+=("$name")
+		done
+	done
+	if [ "${#names[@]}" -gt 0 ]; then
+		"$apk" "${apk_args[@]}" "${repos[@]}" fetch --output "$tmp/out" "${names[@]}" \
+			> "$tmp/log" 2>&1 || {
+				cat "$tmp/log" >&2
+				fail "cannot fetch the development packages ${names[*]}"
+			}
+	fi
+
+	for file in "$tmp/out"/*.apk; do
+		[ -f "$file" ] || continue
+		fields="$(devpkg_fields "$file")"
+		grep -q '^tag openwrt:devpkg=' <<< "$fields" || continue
+		dep="$(sed -n 's/^name //p' <<< "$fields")"
+
+		sha256sum < "$file" > "$repo/$dep.sha256"
+		cp "$repo/$dep.sha256" "$repo/$dep.ifhash"
+		echo "$dep" > "$repo/$dep.devpkg"
+		sed -n 's/^tag openwrt:devpkg=/devpkg:/p' <<< "$fields" > "$repo/$dep.subdir"
+		# The dev packages that it depends on: the others are the packages
+		# of its source and their dependencies.
+		sed -n 's/^depend //p' <<< "$fields" | grep -- '-dev$' > "$repo/$dep.devdeps" || true
+		for name in $(sed -n 's/^provide //p' <<< "$fields"); do
+			# The first provider stays, so that every build gets the
+			# same one.
+			[ -f "$repo/$name.apk" ] || [ -f "$repo/$name.provider" ] ||
+				echo "$dep" > "$repo/$name.provider"
+		done
+		cp "$file" "$repo/$dep.apk"
+		dir="$(store_dir "$dep")"
+		(
+			cd "$dir"
+			find . -type f -print0 | xargs -0 -r sha256sum | sed 's/  / /'
+			find . -type l -printf 'link:%l %p\n'
+		) > "$repo/$dep.files"
+		fetched+=("$dep")
+		log "took the development package $dep from the repositories"
+		echo "$SB_ID: $dep $(sed -n 's/^tag openwrt:input=/input /p' <<< "$fields")" >> "$SB_DIR/devpkgs.log"
+	done
+
+	for name in "${fetched[@]}"; do
+		devpkg_closure "$name" | grep -vxF "$name" > "$repo/$name.closure" || true
+	done
+	lock_release
+	rm -rf "$tmp"
+}
+
+# 1: dev package
+devpkg_closure() {
+	local -A visited=()
+	local -a todo=("$1")
+	local name dep
+
+	while [ "${#todo[@]}" -gt 0 ]; do
+		name="${todo[0]}"
+		todo=("${todo[@]:1}")
+		[ -z "${visited[$name]}" ] || continue
+		visited[$name]=1
+		echo "$name"
+		if [ -f "$repo/$name.devdeps" ]; then
+			for dep in $(cat "$repo/$name.devdeps"); do
+				dep="$(devpkg_resolve "$dep")" || continue
+				todo+=("$dep")
+			done
+		elif [ -f "$repo/$name.closure" ]; then
+			# shellcheck disable=SC2207
+			todo+=($(cat "$repo/$name.closure"))
+		fi
+	done | sort -u
+}
+
+# The dev packages of SB_DEVDEPS
+devdeps_list() {
+	local name
+
+	for name in $SB_DEVDEPS; do
+		devpkg_resolve "$name" || fail "no development package $name"
+	done
+}
+
 # 1: "net" for a sandbox with network access, 2: make target
 sandbox_exec() {
 	local ret=0
@@ -1469,7 +1643,7 @@ store_clean() {
 }
 
 staging_export() {
-	local tree="$priv/dev.tree" key
+	local tree="$priv/dev.tree" key name
 
 	key="$({
 		staging_find \( -type d -printf '%P/\n' -o -printf '%P %y %s %T@ %l\n' \)
@@ -1512,6 +1686,10 @@ staging_export() {
 	mv "$priv/dev.ifhash" "$repo/$dev_name.ifhash"
 	mv "$priv/dev.sha256" "$repo/$dev_name.sha256"
 	if [ -f "$priv/dev.devpkg" ]; then
+		# The name of the development package of a build variant is not
+		# that of its dev package (devpkgs_fetch).
+		name="$(cat "$priv/dev.devpkg")"
+		[ "$name" = "$dev_name" ] || echo "$dev_name" > "$repo/$name.provider"
 		mv "$priv/dev.devpkg" "$repo/$dev_name.devpkg"
 	else
 		rm -f "$repo/$dev_name.devpkg"
@@ -1658,7 +1836,8 @@ names_list
 goal="${target#host-}"
 # The download step needs the build dependencies too: a vendor download
 # method runs the Go command of the host compiler package.
-deps="$(deps_available)"
+devpkgs_fetch
+deps="$({ deps_available; devdeps_list; } | sort -u)"
 deps_populate
 [ "$backend" = overlay ] || private_prepare
 time_log setup

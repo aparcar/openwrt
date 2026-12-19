@@ -361,12 +361,19 @@ endef
 # This happens while the Makefile of the package is read, as it uses what is
 # installed ($(PKG_INFO_DIR)/*.version for ABI versions): the stamp is an
 # included makefile, so make creates it, then reads the Makefile again.
+#
+# With CONFIG_PKG_BUILD_SANDBOX the sandbox takes the development packages
+# from these repositories instead, and each build gets those of its own
+# dependencies (devpkgs_fetch in scripts/sandbox-run.sh).
 
 DEVPKG_SDK_REPOS = $(call devpkg_repos,$(CONFIG_SDK_DEVPKGS_REPOS))
 DEVPKG_SDK_STAMP = $(STAGING_DIR)/stamp/.$(DEVPKG_SRCNAME)$(if $(BUILD_VARIANT),.$(BUILD_VARIANT))_devdeps_$(shell \
 	echo '$(DEVPKG_DEPENDS) $(DEVPKG_SDK_REPOS)' | $(MKHASH) md5 | cut -c1-8)
 
+# The sandbox takes the development packages to its own staging directory
+# (scripts/sandbox-run.sh).
 ifneq ($(CONFIG_SDK_DEVPKGS),)
+ifeq ($(CONFIG_PKG_BUILD_SANDBOX),)
 ifeq ($(DUMP),)
 ifneq ($(filter prepare configure compile,$(MAKECMDGOALS)),)
 $(DEVPKG_SDK_STAMP):
@@ -380,6 +387,7 @@ $(DEVPKG_SDK_STAMP):
 	touch $@
 
 include $(DEVPKG_SDK_STAMP)
+endif
 endif
 endif
 endif

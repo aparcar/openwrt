@@ -91,7 +91,9 @@ menu "Global build settings"
 		  repositories below to the staging directory instead.
 		  They replace what a dependency built in this SDK staged,
 		  to use your own build of a dependency create development
-		  packages and give their repository.
+		  packages and give their repository. With the sandbox, each
+		  build gets the development packages of its dependencies
+		  only, the sandbox takes them from the repositories.
 
 	config SDK_DEVPKGS_REPOS
 		string "Repositories of development packages"
