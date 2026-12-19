@@ -1199,17 +1199,33 @@ devpkg_unpack() {
 
 # The build files of a tree for a comparison: type, mode, and content or
 # target. Not the copy of the runtime files in root-*, the image files and
-# the version files of the base system (staging_path_check).
-# 1: tree
+# the version files of the base system (staging_path_check). A development
+# package holds an absolute symlink into the staging directory as a relative
+# one (include/package-dev.mk), so the comparison takes it as relative.
+# 1: tree, 2: staging directory that the tree is
 tree_content() {
+	local link target
+
 	(
 		cd "$1"
 		find . \( -path './root-*' -o -path ./image -o -regex '\./[^/]*\.version' \) -prune -o -type f -print0 |
 			xargs -0 -r sha256sum | sed 's/^\([0-9a-f]*\)  \(.*\)/\2\tsha256 \1/'
 		find . \( -path './root-*' -o -path ./image -o -regex '\./[^/]*\.version' \) -prune -o \
 			\( -type f -printf '%p\tmode %m\n' \) -o \
-			\( -type l -printf '%p\tlink %l\n' \) -o \
-			\( ! -type d -printf '%p\ttype %y\n' \)
+			\( ! -type d ! -type l -printf '%p\ttype %y\n' \)
+		find . \( -path './root-*' -o -path ./image -o -regex '\./[^/]*\.version' \) -prune -o \
+			-type l -print0 |
+		while IFS= read -r -d '' link; do
+			target="$(readlink "$link")"
+			case "$target" in
+			"$2"/*)
+				link="${link#./}"
+				target="$(realpath -s -m --relative-to="$(dirname "$2/$link")" "$target")"
+				link="./$link"
+				;;
+			esac
+			printf '%s\tlink %s\n' "$link" "$target"
+		done
 	) | LC_ALL=C sort
 }
 
@@ -1235,7 +1251,7 @@ dev_package_take() {
 	while read -r file; do
 		violation "a target build installed a host file: hostpkg/${file#./}"
 	done < <(cd "$tree/hostpkg" && find . ! -type d)
-	tree_content "$tree/target" > "$priv/devpkg.want"
+	tree_content "$tree/target" "$SB_STAGING_DIR" > "$priv/devpkg.want"
 	# A package that the build wrote again with the same content is only
 	# in bin, maybe next to older versions.
 	for file in $({
@@ -1243,7 +1259,7 @@ dev_package_take() {
 		find "$bin_dir" -type f -name "$name-[0-9]*.apk"
 	} 2>/dev/null); do
 		devpkg_unpack "$file" "$name" "$priv/devpkg.tree" "$SB_STAGING_DIR"
-		tree_content "$priv/devpkg.tree/target" > "$priv/devpkg.have"
+		tree_content "$priv/devpkg.tree/target" "$SB_STAGING_DIR" > "$priv/devpkg.have"
 		rm -rf "$priv/devpkg.tree"
 		if cmp -s "$priv/devpkg.want" "$priv/devpkg.have"; then
 			cp "$file" "$priv/dev.apk"
