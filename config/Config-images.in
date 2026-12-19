@@ -373,4 +373,15 @@ menu "Target Images"
 		  across reboots. When enabled, /var/run will still be linked
 		  to /tmp/run.
 
+	config TARGET_ROOTFS_MINIFY_SCRIPTS
+		bool "Strip comments and indentation from scripts"
+		default y if SMALL_FLASH
+		help
+		  Remove comments, indentation and other redundant whitespace
+		  from shell and ucode scripts in the root filesystem. Line
+		  breaks are kept, so line numbers in error messages still
+		  match the source. Package conffiles are left untouched.
+
+		  This saves about 30 KiB of flash on a typical small image.
+
 endmenu
