@@ -91,8 +91,8 @@ HOST_CONFIGURE_ARGS += \
 	--without-profile \
 	--without-tests \
 	--without-curses-h \
-	--with-terminfo-dirs=$(STAGING_DIR_HOST)/share/terminfo \
-	--with-default-terminfo-dir=$(STAGING_DIR_HOST)/share/terminfo \
+	--with-terminfo-dirs=$(STAGING_DIR_HOSTPKG)/share/terminfo \
+	--with-default-terminfo-dir=$(STAGING_DIR_HOSTPKG)/share/terminfo \
 	--with-pkg-config-libdir=$(STAGING_DIR_HOST)/lib/pkgconfig
 
 
