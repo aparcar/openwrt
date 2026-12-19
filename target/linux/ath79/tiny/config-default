@@ -1,5 +1,3 @@
-# CONFIG_CRYPTO_AES is not set
-CONFIG_CRYPTO_AES_TI=y
 # CONFIG_FW_LOADER_USER_HELPER is not set
 # CONFIG_MTD_CFI is not set
 # CONFIG_MTD_PHYSMAP is not set
