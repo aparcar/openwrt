@@ -757,8 +757,12 @@ private_prepare() {
 		private_links_refresh "$priv/build/${dir##*/}" "$dir" 'linux-*'
 	done
 	private_links_refresh "$priv/hostbuild" "$SB_HOST_BUILD_DIR"
+	# The checks of the downloads write their stamps there
+	# (include/download.mk). A stamp names the inode of a file in the
+	# download directory, and the build has its own copies of these files.
+	[ ! -L "$priv/tmp/dl-verified" ] || rm -f "$priv/tmp/dl-verified"
+	mkdir -p "$priv/tmp/dl-verified"
 	private_links_refresh "$priv/tmp" "$SB_TMP_DIR" '*' '.[!.]*'
-
 }
 
 # The build sees the private copies through the variables of make. Seatbelt
