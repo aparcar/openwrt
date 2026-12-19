@@ -145,7 +145,7 @@ define KernelPackage/mac80211/config
 	config PACKAGE_MAC80211_DEBUGFS
 		bool "Export mac80211 internals in DebugFS"
 		select KERNEL_DEBUG_FS
-		default y
+		default y if !SMALL_FLASH
 		help
 		  Select this to see extensive information about
 		  the internal state of mac80211 in debugfs.
@@ -161,7 +161,7 @@ define KernelPackage/mac80211/config
 
 	config PACKAGE_MAC80211_MESH
 		bool "Enable 802.11s mesh support"
-		default y
+		default y if !SMALL_FLASH
 
   endif
 endef

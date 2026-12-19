@@ -34,7 +34,7 @@ config KERNEL_PROC_STRIPPED
 
 config KERNEL_DEBUG_FS
 	bool "Compile the kernel with debug filesystem enabled"
-	default y
+	default y if !SMALL_FLASH
 	help
 	  debugfs is a virtual file system that kernel developers use to put
 	  debugging files into. Enable this option to be able to read and
@@ -1255,7 +1255,7 @@ config KERNEL_SECCOMP
 
 config KERNEL_IP_MROUTE
 	bool "Enable IPv4 multicast routing"
-	default y
+	default y if !SMALL_FLASH
 	help
 	  Multicast routing requires a multicast routing daemon in
 	  addition to kernel support.
@@ -1290,7 +1290,7 @@ if KERNEL_IPV6
 
 	config KERNEL_IPV6_MROUTE
 		bool "Enable IPv6 multicast routing"
-		default y
+		default y if !SMALL_FLASH
 		help
 		  Multicast routing requires a multicast routing daemon in
 		  addition to kernel support.
