@@ -1,0 +1,34 @@
+#!/bin/sh
+# Start faked on a fixed TCP port instead of a random one.
+#
+# faked (built with --with-ipc=tcp) normally listens on a random port on
+# 127.0.0.1. A build sandbox such as macOS sandbox-exec then has to allow
+# listening on any local port. Set FAKED_PORTS to a range, e.g.
+# FAKED_PORTS=20100-20115, so the sandbox only needs to allow those ports.
+# Each concurrent fakeroot run holds one port; if all are busy, wait
+# until one is free (up to FAKED_PORTS_TIMEOUT seconds, default 300).
+#
+# Without FAKED_PORTS, faked picks a free port as usual.
+
+FAKED="$(dirname "$0")/faked"
+
+[ -n "$FAKED_PORTS" ] || exec "$FAKED" "$@"
+
+first="${FAKED_PORTS%-*}"
+last="${FAKED_PORTS#*-}"
+timeout="${FAKED_PORTS_TIMEOUT:-300}"
+start=$(date +%s)
+
+while :; do
+	port="$first"
+	while [ "$port" -le "$last" ]; do
+		"$FAKED" --port "$port" "$@" 2>/dev/null && exit 0
+		port=$((port + 1))
+	done
+	[ $(($(date +%s) - start)) -lt "$timeout" ] || break
+	sleep 1
+done
+
+echo "faked-pool: no free port in FAKED_PORTS=$FAKED_PORTS" \
+	"after ${timeout}s" >&2
+exit 1
