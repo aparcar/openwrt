@@ -1,0 +1,204 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 20:40:51 +0000
+Subject: [PATCH] fw4: parse plain nft output instead of JSON
+
+Reading the set types and the flowtable from the JSON output of nft
+requires nftables with JSON support, which pulls in libjansson and
+makes libnftables bigger.
+
+Parse the plain text output of 'nft --terse list' instead, so that
+firewall4 also works with nftables built without JSON support. Only the
+objects directly below a table and their 'type' line are needed.
+---
+ root/usr/share/ucode/fw4.uc                   | 63 ++++++++++++-------
+ tests/01_configuration/01_ruleset             |  2 +-
+ tests/01_configuration/02_rule_order          |  2 +-
+ tests/01_configuration/03_flow_offloading     |  2 +-
+ .../08_flow_offloading_zone_devices           |  2 +-
+ .../11_flow_offloading_encaps                 |  2 +-
+ .../12_flow_offloading_hw_encaps              |  2 +-
+ ...ft_--terse_--json_list_flowtables_inet.txt |  1 -
+ ..._sbin_nft_--terse_list_flowtables_inet.txt |  6 ++
+ 9 files changed, 54 insertions(+), 28 deletions(-)
+ delete mode 100644 tests/mocks/fs/popen~_usr_sbin_nft_--terse_--json_list_flowtables_inet.txt
+ create mode 100644 tests/mocks/fs/popen~_usr_sbin_nft_--terse_list_flowtables_inet.txt
+
+diff --git a/root/usr/share/ucode/fw4.uc b/root/usr/share/ucode/fw4.uc
+index c1ab2f5..cc6e99d 100644
+--- a/root/usr/share/ucode/fw4.uc
++++ b/root/usr/share/ucode/fw4.uc
+@@ -504,27 +504,48 @@ function resolve_lower_devices(devstatus, devname, use_prefix) {
+ 	return devs;
+ }
+ 
+-function nft_json_command(...args) {
+-	let cmd = [ "/usr/sbin/nft", "--terse", "--json", ...args ];
+-	let nft = fs.popen(join(" ", cmd), "r");
+-	let info;
++function nft_list_command(what) {
++	let cmd = `/usr/sbin/nft --terse list ${what} inet`;
++	let nft = fs.popen(cmd, "r");
++	let table, object, items = [];
+ 
+-	if (nft) {
+-		try {
+-			info = filter(json(nft.read("all"))?.nftables,
+-				item => (type(item) == "object" && !item.metainfo));
+-		}
+-		catch (e) {
+-			warn(`Unable to parse nftables JSON output: ${e}\n`);
+-		}
++	if (!nft) {
++		warn(`Unable to popen() ${cmd}: ${fs.error()}\n`);
+ 
+-		nft.close();
++		return items;
+ 	}
+-	else {
+-		warn(`Unable to popen() ${cmd}: ${fs.error()}\n`);
++
++	/* Parse the plain text output instead of JSON, which needs an nft
++	 * build with libjansson. Only the first level of nesting below the
++	 * table, and the "type" property of the objects, are of interest. */
++	let output = nft.read("all");
++
++	nft.close();
++
++	for (let line in split(output ?? "", "\n")) {
++		let m;
++
++		line = trim(line);
++
++		if ((m = match(line, /^table inet "?([^" ]+)"? \{$/)) != null) {
++			table = m[1];
++		}
++		else if (table && !object && (m = match(line, /^([a-z]+) "?([^" ]+)"? \{$/)) != null) {
++			object = { kind: m[1], table, name: m[2] };
++			push(items, object);
++		}
++		else if (object && (m = match(line, /^type (.+)$/)) != null) {
++			object.type = split(m[1], " . ");
++		}
++		else if (line == "}") {
++			if (object)
++				object = null;
++			else
++				table = null;
++		}
+ 	}
+ 
+-	return info || [];
++	return items;
+ }
+ 
+ function nft_try_hw_offload(devices) {
+@@ -607,16 +628,16 @@ return {
+ 	check_set_types: function() {
+ 		let sets = {};
+ 
+-		for (let item in nft_json_command("list", "sets", "inet"))
+-			if (item.set?.table == "fw4")
+-				sets[item.set.name] = (type(item.set.type) == "array") ? item.set.type : [ item.set.type ];
++		for (let item in nft_list_command("sets"))
++			if (item.kind == "set" && item.table == "fw4" && item.type)
++				sets[item.name] = item.type;
+ 
+ 		return sets;
+ 	},
+ 
+ 	check_flowtable: function() {
+-		for (let item in nft_json_command("list", "flowtables", "inet"))
+-			if (item.flowtable?.table == "fw4" && item.flowtable?.name == "ft")
++		for (let item in nft_list_command("flowtables"))
++			if (item.kind == "flowtable" && item.table == "fw4" && item.name == "ft")
+ 				return true;
+ 
+ 		return false;
+diff --git a/tests/01_configuration/01_ruleset b/tests/01_configuration/01_ruleset
+index e93dd17..26467e7 100644
+--- a/tests/01_configuration/01_ruleset
++++ b/tests/01_configuration/01_ruleset
+@@ -326,7 +326,7 @@ table inet fw4 {
+ 			flags offload;
+ 		}
+ 	' 2>/dev/null> timeout <null>
+-[call] fs.popen cmdline </usr/sbin/nft --terse --json list flowtables inet> mode <r>
++[call] fs.popen cmdline </usr/sbin/nft --terse list flowtables inet> mode <r>
+ [call] fs.readfile path </sys/class/net/br-lan/flags> limit <null>
+ [call] fs.readfile path </sys/class/net/br-lan/flags> limit <null>
+ -- End --
+diff --git a/tests/01_configuration/02_rule_order b/tests/01_configuration/02_rule_order
+index c5c52a4..894fd8f 100644
+--- a/tests/01_configuration/02_rule_order
++++ b/tests/01_configuration/02_rule_order
+@@ -235,5 +235,5 @@ table inet fw4 {
+ [call] fs.glob pattern </usr/share/nftables.d/table-post/*.nft>
+ [call] fs.lsdir path </usr/share/nftables.d/chain-pre>
+ [call] fs.lsdir path </usr/share/nftables.d/chain-post>
+-[call] fs.popen cmdline </usr/sbin/nft --terse --json list flowtables inet> mode <r>
++[call] fs.popen cmdline </usr/sbin/nft --terse list flowtables inet> mode <r>
+ -- End --
+diff --git a/tests/01_configuration/03_flow_offloading b/tests/01_configuration/03_flow_offloading
+index 9d0dc05..f2ec129 100644
+--- a/tests/01_configuration/03_flow_offloading
++++ b/tests/01_configuration/03_flow_offloading
+@@ -227,5 +227,5 @@ table inet fw4 {
+ [call] fs.opendir path </sys/class/net/eth1>
+ [call] fs.opendir path </sys/class/net/pppoe-wan>
+ [call] fs.readfile path </sys/class/net/pppoe-wan/uevent> limit <null>
+-[call] fs.popen cmdline </usr/sbin/nft --terse --json list flowtables inet> mode <r>
++[call] fs.popen cmdline </usr/sbin/nft --terse list flowtables inet> mode <r>
+ -- End --
+diff --git a/tests/01_configuration/08_flow_offloading_zone_devices b/tests/01_configuration/08_flow_offloading_zone_devices
+index 0240054..b807123 100644
+--- a/tests/01_configuration/08_flow_offloading_zone_devices
++++ b/tests/01_configuration/08_flow_offloading_zone_devices
+@@ -294,5 +294,5 @@ table inet fw4 {
+ [call] fs.opendir path </sys/class/net/vethc1a2>
+ [call] fs.readfile path </sys/class/net/vethc1a2/uevent> limit <null>
+ [call] fs.readfile path </sys/class/net/vethc1a2/uevent> limit <null>
+-[call] fs.popen cmdline </usr/sbin/nft --terse --json list flowtables inet> mode <r>
++[call] fs.popen cmdline </usr/sbin/nft --terse list flowtables inet> mode <r>
+ -- End --
+diff --git a/tests/01_configuration/11_flow_offloading_encaps b/tests/01_configuration/11_flow_offloading_encaps
+index 0eb646e..28c1787 100644
+--- a/tests/01_configuration/11_flow_offloading_encaps
++++ b/tests/01_configuration/11_flow_offloading_encaps
+@@ -886,5 +886,5 @@ table inet fw4 {
+ [call] fs.readfile path </sys/class/net/docker0/uevent> limit <null>
+ [call] fs.opendir path </sys/class/net/dk3>
+ [call] fs.readfile path </sys/class/net/dk3/uevent> limit <null>
+-[call] fs.popen cmdline </usr/sbin/nft --terse --json list flowtables inet> mode <r>
++[call] fs.popen cmdline </usr/sbin/nft --terse list flowtables inet> mode <r>
+ -- End --
+diff --git a/tests/01_configuration/12_flow_offloading_hw_encaps b/tests/01_configuration/12_flow_offloading_hw_encaps
+index 11e4970..76aec26 100644
+--- a/tests/01_configuration/12_flow_offloading_hw_encaps
++++ b/tests/01_configuration/12_flow_offloading_hw_encaps
+@@ -894,5 +894,5 @@ table inet fw4 {
+ 			flags offload;
+ 		}
+ 	' 2>/dev/null> timeout <null>
+-[call] fs.popen cmdline </usr/sbin/nft --terse --json list flowtables inet> mode <r>
++[call] fs.popen cmdline </usr/sbin/nft --terse list flowtables inet> mode <r>
+ -- End --
+diff --git a/tests/mocks/fs/popen~_usr_sbin_nft_--terse_--json_list_flowtables_inet.txt b/tests/mocks/fs/popen~_usr_sbin_nft_--terse_--json_list_flowtables_inet.txt
+deleted file mode 100644
+index 72d2dfe..0000000
+--- a/tests/mocks/fs/popen~_usr_sbin_nft_--terse_--json_list_flowtables_inet.txt
++++ /dev/null
+@@ -1 +0,0 @@
+-{"nftables": [{"metainfo": {"version": "1.0.1", "release_name": "Fearless Fosdick #3", "json_schema_version": 1}}]}
+diff --git a/tests/mocks/fs/popen~_usr_sbin_nft_--terse_list_flowtables_inet.txt b/tests/mocks/fs/popen~_usr_sbin_nft_--terse_list_flowtables_inet.txt
+new file mode 100644
+index 0000000..8a1f9be
+--- /dev/null
++++ b/tests/mocks/fs/popen~_usr_sbin_nft_--terse_list_flowtables_inet.txt
+@@ -0,0 +1,6 @@
++table inet other {
++	flowtable ft {
++		hook ingress priority filter
++		devices = { eth0 }
++	}
++}
