@@ -57,6 +57,18 @@ overlay/Linux|private/Linux|private/Darwin) ;;
 	;;
 esac
 
+# fakeroot (tools/fakeroot) talks to its daemon faked over TCP on 127.0.0.1.
+# Seatbelt has no network namespace: a sandbox without network may listen
+# on the ports in FAKED_PORTS only, and faked-pool starts faked on one of
+# them.
+if [ "$host_os" = Darwin ]; then
+	export FAKED_PORTS="${FAKED_PORTS:-20100-20131}"
+	[[ "$FAKED_PORTS" =~ ^[0-9]+-[0-9]+$ ]] || {
+		echo "sandbox: FAKED_PORTS=$FAKED_PORTS is not a port range such as 20100-20131" >&2
+		exit "$setup_error"
+	}
+fi
+
 # The real paths of the feeds that are links to directories outside of the
 # tree. If the sandbox cannot see a feed, the scan loses its packages without
 # an error, so this is an error of the setup and not of a package.
@@ -131,9 +143,12 @@ seatbelt_profile() {
 	done
 	if [ -n "$net" ]; then
 		echo "(allow network* system-socket)"
-	else
-		echo "(deny network*)"
+		return
 	fi
+	echo "(deny network*)"
+	for ((path = ${FAKED_PORTS%-*}; path <= ${FAKED_PORTS#*-}; path++)); do
+		echo "(allow network* (local ip \"localhost:$path\") (remote ip \"localhost:$path\"))"
+	done
 }
 
 # The sandbox sees the system directories of the host and the tree, all of
