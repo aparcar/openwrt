@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=nftables
 PKG_VERSION:=1.1.7
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://netfilter.org/projects/$(PKG_NAME)/files
@@ -19,6 +19,7 @@ PKG_LICENSE_FILES:=COPYING
 
 PKG_INSTALL:=1
 
+PKG_BUILD_DEPENDS:=libnftnl
 PKG_BUILD_FLAGS:=lto
 
 include $(INCLUDE_DIR)/package.mk
@@ -30,14 +31,25 @@ CONFIGURE_ARGS += \
         --disable-man-doc \
         --with-mini-gmp \
         --without-cli \
-        --disable-python
+        --disable-python \
+        --enable-static
+
+# Link libnftnl statically, and nft statically against libnftables.
+# Nothing else in a default image uses these libraries, and static linking
+# lets the linker drop unused code and the PIC overhead. libnftables.so is
+# available in the libnftables package for other users.
+CONFIGURE_VARS += \
+	LIBNFTNL_LIBS="$(STAGING_DIR)/usr/lib/libnftnl.a"
+
+MAKE_FLAGS += \
+	src_nft_LDADD="src/libnftables.la -static $(STAGING_DIR)/usr/lib/libnftnl.a"
 
 define Package/nftables/Default
   SECTION:=net
   CATEGORY:=Network
   SUBMENU:=Firewall
   TITLE:=nftables userspace utility
-  DEPENDS:=+kmod-nft-core +libnftnl
+  DEPENDS:=+kmod-nft-core +libmnl
   URL:=http://netfilter.org/projects/nftables/
   PROVIDES:=nftables
 endef
@@ -57,6 +69,16 @@ define Package/nftables-json
   DEPENDS+=+jansson
 endef
 
+define Package/libnftables
+  SECTION:=libs
+  CATEGORY:=Libraries
+  TITLE:=nftables library
+  URL:=http://netfilter.org/projects/nftables/
+  DEPENDS:=+libmnl +jansson
+  VARIANT:=json
+  ABI_VERSION:=1
+endef
+
 ifeq ($(BUILD_VARIANT),json)
   CONFIGURE_ARGS += --with-json
 endif
@@ -73,8 +95,11 @@ endef
 define Package/nftables/install/Default
 	$(INSTALL_DIR) $(1)/usr/sbin
 	$(CP) $(PKG_INSTALL_DIR)/usr/sbin/nft $(1)/usr/sbin/
+endef
+
+define Package/libnftables/install
 	$(INSTALL_DIR) $(1)/usr/lib
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/*.so* $(1)/usr/lib/
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libnftables.so.* $(1)/usr/lib/
 endef
 
 Package/nftables-nojson/install = $(Package/nftables/install/Default)
@@ -82,3 +107,4 @@ Package/nftables-json/install = $(Package/nftables/install/Default)
 
 $(eval $(call BuildPackage,nftables-nojson))
 $(eval $(call BuildPackage,nftables-json))
+$(eval $(call BuildPackage,libnftables))
