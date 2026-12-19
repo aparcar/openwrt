@@ -561,6 +561,7 @@ config KERNEL_DEBUG_INFO_BTF
 	bool "Enable additional BTF type information"
 	depends on !HOST_OS_MACOS
 	depends on KERNEL_DEBUG_INFO && !KERNEL_DEBUG_INFO_REDUCED
+	depends on KERNEL_BPF_SYSCALL
 	select DWARVES
 	help
 	  Generate BPF Type Format (BTF) information from DWARF debug info.
@@ -664,8 +665,22 @@ config KERNEL_KPROBE_EVENTS
 	bool
 	default y if KERNEL_KPROBES
 
+config KERNEL_BPF_SYSCALL
+	bool "Enable the bpf() system call"
+	default y if !SMALL_FLASH
+	help
+	  Enable the bpf() system call that allows to manipulate BPF programs
+	  and maps via file descriptors. This is required to load eBPF
+	  programs, e.g. by qosify, bridger, xdp-tools or ucode-mod-bpf.
+	  Classic BPF socket filters and seccomp filters work without it.
+
+	  The eBPF core and verifier add about 200 KiB (LZMA compressed) to
+	  the kernel image, so this is disabled by default on small flash
+	  targets.
+
 config KERNEL_BPF_EVENTS
 	bool "Compile the kernel with BPF event support"
+	select KERNEL_BPF_SYSCALL
 	select KERNEL_KPROBES
 	help
 	  Allows to attach BPF programs to kprobe, uprobe and tracepoint events.
@@ -999,6 +1014,7 @@ if KERNEL_CGROUPS
 
 	config KERNEL_CGROUP_BPF
 		bool "Support for eBPF programs attached to cgroups"
+		depends on KERNEL_BPF_SYSCALL
 		default y
 
 	config KERNEL_CPUSETS
@@ -1337,6 +1353,7 @@ config KERNEL_DCB
 
 config KERNEL_XDP_SOCKETS
 	bool "XDP sockets support"
+	depends on KERNEL_BPF_SYSCALL
 	help
 	  XDP sockets allows a channel between XDP programs and
 	  userspace applications.
