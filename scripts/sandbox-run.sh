@@ -544,38 +544,105 @@ devpkg_fields() {
 	'
 }
 
+# apk with the repositories of SB_DEVPKG_REPOS. Its database and the cache
+# of the indexes are shared by all builds, under the lock.
+devpkg_apk_setup() {
+	local name
+
+	devpkg_dir="$SB_DIR/devpkgs"
+	devpkg_apk=("$apk" --root "$devpkg_dir/root" --arch "$SB_ARCH"
+		--cache-dir "$devpkg_dir/cache" --no-interactive --repositories-file /dev/null)
+	if [ -n "$SB_DEVPKG_KEYS" ]; then
+		devpkg_apk+=(--keys-dir "$SB_DEVPKG_KEYS")
+	else
+		devpkg_apk+=(--allow-untrusted)
+	fi
+	devpkg_add=(--no-scripts)
+	[ "$(id -u)" = 0 ] || devpkg_add+=(--usermode)
+	devpkg_repos=()
+	for name in $SB_DEVPKG_REPOS; do
+		case "$name" in
+		*://*) devpkg_repos+=(--repository "${name%/packages.adb}/packages.adb") ;;
+		*)
+			[ -f "$name/packages.adb" ] || fail "no packages.adb in the repository $name"
+			devpkg_repos+=(--repository "$name/packages.adb")
+			;;
+		esac
+	done
+}
+
+# Once in a run of make, read the indexes of the repositories again. If they
+# changed, or the repositories, drop the dev packages taken from them: the
+# builds take them again, and a build whose dev packages changed builds
+# again.
+devpkgs_refresh() {
+	local key name
+
+	[ -n "$SB_RUN" ] && [ "$(cat "$devpkg_dir/run" 2>/dev/null)" = "$SB_RUN" ] && return 0
+	rm -rf "$devpkg_dir/root" "$devpkg_dir/cache"
+	mkdir -p "$devpkg_dir/root" "$devpkg_dir/cache"
+	{
+		"${devpkg_apk[@]}" "${devpkg_add[@]}" add --initdb &&
+			"${devpkg_apk[@]}" "${devpkg_repos[@]}" update
+	} > "$devpkg_dir/log" 2>&1 || return 1
+	key="$({
+		printf '%s\n' $SB_DEVPKG_REPOS
+		for name in $SB_DEVPKG_REPOS; do
+			case "$name" in *://*) ;; *) sha256sum < "$name/packages.adb" ;; esac
+		done
+		cd "$devpkg_dir/cache" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+	} | sha256sum)"
+	if [ "$key" != "$(cat "$devpkg_dir/key" 2>/dev/null)" ]; then
+		for name in "$repo"/*.devdeps; do
+			[ -f "$name" ] || continue
+			name="${name%.devdeps}"
+			rm -f "$name".{apk,sha256,ifhash,devpkg,subdir,devdeps,files,closure}
+		done
+		for name in "$repo"/*.provider; do
+			[ -f "$name" ] || continue
+			[ -f "$repo/$(cat "$name").apk" ] || rm -f "$name"
+		done
+		[ ! -f "$devpkg_dir/key" ] ||
+			echo "$SB_ID: the repositories changed, the dev packages are taken again" >> "$SB_DIR/devpkgs.log"
+		echo "$key" > "$devpkg_dir/key"
+	fi
+	[ -z "$SB_RUN" ] || echo "$SB_RUN" > "$devpkg_dir/run"
+}
+
 devpkgs_fetch() {
-	local name file fields dep dir tmp="$priv/fetch"
-	local -a apk_args=() add_args=() repos=() missing=() names=() fetched=()
+	local name file fields dep dir tmp="$priv/fetch" errors="" readable=1
+	local -a missing=() names=() fetched=() wanted=()
 
 	[ -n "$SB_DEVDEPS" ] || return 0
 	lock_take
-	for name in $SB_DEVDEPS; do
-		devpkg_resolve "$name" > /dev/null || missing+=("$name")
+	devpkg_apk_setup
+	devpkgs_refresh || {
+		cat "$devpkg_dir/log" >&2
+		log "warning: cannot read the indexes of$(printf ' %s' $SB_DEVPKG_REPOS)"
+		readable=
+	}
+
+	# The dev packages of the build dependencies and those in the closures
+	# of the dev packages that the SDK built, which a refresh can drop.
+	# shellcheck disable=SC2206
+	wanted=($SB_DEVDEPS)
+	for name in $SB_DEPS $SB_DEVDEPS; do
+		name="$(devpkg_resolve "$name")" || continue
+		# shellcheck disable=SC2207
+		[ ! -f "$repo/$name.closure" ] || wanted+=($(cat "$repo/$name.closure"))
+	done
+	for name in "${wanted[@]}"; do
+		devpkg_resolve "$name" > /dev/null ||
+			[[ " ${missing[*]} " == *" $name "* ]] || missing+=("$name")
 	done
 	if [ "${#missing[@]}" = 0 ]; then
 		lock_release
 		return 0
 	fi
-
-	for name in $SB_DEVPKG_REPOS; do
-		case "$name" in
-		*://*) repos+=(--repository "${name%/packages.adb}/packages.adb") ;;
-		*)
-			[ -f "$name/packages.adb" ] || fail "no packages.adb in the repository $name"
-			repos+=(--repository "$name/packages.adb")
-			;;
-		esac
-	done
-	apk_args=(--root "$tmp/root" --arch "$SB_ARCH" --cache-dir "$tmp/cache" --no-interactive
-		--repositories-file /dev/null)
-	if [ -n "$SB_DEVPKG_KEYS" ]; then
-		apk_args+=(--keys-dir "$SB_DEVPKG_KEYS")
-	else
-		apk_args+=(--allow-untrusted)
-	fi
-	add_args=(--no-scripts)
-	[ "$(id -u)" = 0 ] || add_args+=(--usermode)
+	[ -n "$readable" ] || {
+		lock_release
+		fail "cannot take the development packages ${missing[*]}, the repositories cannot be read"
+	}
 
 	# The solver of apk picks the packages, as it would install them
 	# without the sandbox: what the development packages depend on, and one
@@ -583,22 +650,14 @@ devpkgs_fetch() {
 	# build variants of a source provide the same name, so the solver takes
 	# one dependency at a time.
 	rm -rf "$tmp"
-	mkdir -p "$tmp/root" "$tmp/out" "$tmp/cache"
-	"$apk" "${apk_args[@]}" "${add_args[@]}" add --initdb > "$tmp/log" 2>&1 || {
-		cat "$tmp/log" >&2
-		fail "apk cannot create a database in $tmp/root"
-	}
-	# The indexes of the repositories, once for all the calls below
-	"$apk" "${apk_args[@]}" "${repos[@]}" update > "$tmp/log" 2>&1 || {
-		cat "$tmp/log" >&2
-		fail "cannot read the indexes of$(printf ' %s' $SB_DEVPKG_REPOS)"
-	}
+	mkdir -p "$tmp/out"
 	for dep in "${missing[@]}"; do
-		"$apk" "${apk_args[@]}" "${add_args[@]}" "${repos[@]}" add --simulate "$dep" \
-			> "$tmp/log" 2>&1 || {
-				cat "$tmp/log" >&2
-				fail "cannot take the development package $dep from$(printf ' %s' $SB_DEVPKG_REPOS)"
-			}
+		if ! "${devpkg_apk[@]}" "${devpkg_add[@]}" "${devpkg_repos[@]}" add --simulate "$dep" \
+			> "$tmp/log" 2>&1; then
+			sed 's/^/  /' "$tmp/log" >&2
+			errors="$errors $dep"
+			continue
+		fi
 		for name in $(sed -n 's/^( *[0-9]*\/[0-9]*) Installing \([^ ]*\) (.*/\1/p' "$tmp/log"); do
 			# Development packages are named <source>[-<variant>]-dev.
 			case "$name" in *-dev) ;; *) continue ;; esac
@@ -606,10 +665,17 @@ devpkgs_fetch() {
 				names+=("$name")
 		done
 	done
+	if [ -n "$errors" ]; then
+		lock_release
+		log "the repositories$(printf ' %s' $SB_DEVPKG_REPOS) do not have the development packages$errors."
+		log "The build that made them did not build these packages, or they need packages that it did not build."
+		fail "Deselect the packages that need them in this SDK, or add a repository that has them."
+	fi
 	if [ "${#names[@]}" -gt 0 ]; then
-		"$apk" "${apk_args[@]}" "${repos[@]}" fetch --output "$tmp/out" "${names[@]}" \
+		"${devpkg_apk[@]}" "${devpkg_repos[@]}" fetch --output "$tmp/out" "${names[@]}" \
 			> "$tmp/log" 2>&1 || {
 				cat "$tmp/log" >&2
+				lock_release
 				fail "cannot fetch the development packages ${names[*]}"
 			}
 	fi
@@ -682,6 +748,44 @@ devdeps_list() {
 
 	for name in $SB_DEVDEPS; do
 		devpkg_resolve "$name" || fail "no development package $name"
+	done
+}
+
+# A development package from a repository has the package information
+# (pkginfo) of the packages of its source that the build of the repository
+# selected. If a package of this build depends on another one, it fails the
+# check of its dependencies: name the cause.
+devpkgs_selection_check() {
+	local name src pkg dir needed
+
+	# The runtime dependencies of the packages of this source
+	needed=" $(awk '
+		FNR == NR { if ($1 == "pkg") own[$2] = 1; next }
+		/^Package: / { name = $2 }
+		/^Depends: / && (name in own) {
+			for (i = 2; i <= NF; i++) {
+				dep = $i
+				if (dep ~ /^@/)
+					continue
+				sub(/^\+/, "", dep)
+				sub(/.*:/, "", dep)
+				print dep
+			}
+		}
+	' "$priv/names" "$SB_TMP_DIR/.packageinfo" | sort -u | tr '\n' ' ')"
+	for name in $(closure_list); do
+		[ -f "$repo/$name.devdeps" ] || continue
+		src="$(sed -n 's/^devpkg://p' "$repo/$name.subdir")"
+		dir="$SB_DIR/store/$name-$(read -r hash _ < "$repo/$name.sha256"; echo "$hash")"
+		for pkg in $(awk -v src="$src" '
+			/^Source-Makefile: / { n = split($2, part, "/"); own = (part[n - 1] == src) }
+			own && /^Package: / { print $2 }
+		' "$SB_TMP_DIR/.packageinfo"); do
+			[[ "$needed" == *" $pkg "* ]] || continue
+			grep -qE "^CONFIG_PACKAGE_$pkg=[ym]" "$SB_TOPDIR/.config" || continue
+			[ ! -f "$dir/target/pkginfo/$pkg.provides" ] || continue
+			log "warning: $name from the repositories has no package information of $pkg, that this SDK selects:" 				"the build of the repositories did not select $pkg. A package that links to it fails," 				"deselect it or add a repository that has $pkg."
+		done
 	done
 }
 
@@ -1843,6 +1947,7 @@ goal="${target#host-}"
 # method runs the Go command of the host compiler package.
 devpkgs_fetch
 deps="$({ deps_available; devdeps_list; } | sort -u)"
+[ -z "$SB_DEVDEPS" ] || devpkgs_selection_check
 deps_populate
 [ "$backend" = overlay ] || private_prepare
 time_log setup

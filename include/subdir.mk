@@ -37,6 +37,12 @@ subdir_make_opts = \
 ifdef CONFIG_PKG_BUILD_SANDBOX
   SANDBOX_DIR:=$(BUILD_DIR_BASE)/sandbox-$(TARGET_DIR_NAME)
 
+  # One run of make: the sandbox reads the repositories of the development
+  # packages of an SDK once in a run (scripts/sandbox-run.sh).
+  ifeq ($(origin SANDBOX_RUN),undefined)
+    export SANDBOX_RUN:=$(shell date +%s)-$(shell echo $$$$)
+  endif
+
   # 1: subdir, 2: build variant, 3: build type
   sandbox_id = $(notdir $(1))$(if $(3),+$(3),$(if $(filter-out __default,$(2)),.$(2)))
 
@@ -112,6 +118,7 @@ ifdef CONFIG_PKG_BUILD_SANDBOX
 	SB_RO_DIRS="$(sandbox_ro_dirs)" \
 	SB_BACKEND="$(SANDBOX_BACKEND)" \
 	SB_DEVDEPS="$(if $(3),,$($(1)/sandbox-devdeps/$(or $(2),__default)))" \
+	SB_RUN="$(SANDBOX_RUN)" \
 	SB_DEVPKG_REPOS="$(SANDBOX_DEVPKG_REPOS)" \
 	SB_DEVPKG_KEYS="$(SANDBOX_DEVPKG_KEYS)" \
 	SB_ARCH="$(ARCH_PACKAGES)" \
