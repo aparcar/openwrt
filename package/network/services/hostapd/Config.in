@@ -17,6 +17,17 @@ config WPA_MSG_MIN_PRIORITY
 		4 = warnings
 		5 = errors
 
+config WPA_MBEDTLS_STATIC
+	bool "Link mbedtls statically"
+	depends on PACKAGE_hostapd-common
+	default n
+	help
+	  Link the mbedtls libraries statically into the mbedtls variants of
+	  hostapd, wpad and wpa_supplicant. Only the code they use ends up in
+	  the binary, which saves flash space when no other package uses
+	  mbedtls, e.g. an access point image without apk-mbedtls and
+	  libustream-mbedtls. Otherwise it wastes space.
+
 config WPA_WOLFSSL
 	bool
 	default PACKAGE_wpa-supplicant-wolfssl ||\

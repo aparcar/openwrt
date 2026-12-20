@@ -29,10 +29,11 @@ PKG_CONFIG_DEPENDS:= \
 	CONFIG_DRIVER_11AC_SUPPORT \
 	CONFIG_DRIVER_11AX_SUPPORT \
 	CONFIG_DRIVER_11BE_SUPPORT \
-	CONFIG_WPA_ENABLE_WEP
+	CONFIG_WPA_ENABLE_WEP \
+	CONFIG_WPA_MBEDTLS_STATIC
 
 PKG_BUILD_FLAGS:=gc-sections lto
-PKG_BUILD_DEPENDS:=mac80211
+PKG_BUILD_DEPENDS:=mac80211 WPA_MBEDTLS_STATIC:mbedtls
 
 NL80211_UAPI:=$(STAGING_DIR)/usr/include/mac80211/uapi/linux/nl80211.h
 
@@ -157,9 +158,15 @@ ifeq ($(SSL_VARIANT),mbedtls)
 
   # the basic variants have no EAP/TLS and only need the crypto library
   ifeq ($(LOCAL_VARIANT),basic)
-    TARGET_LDFLAGS += -lmbedcrypto
+    MBEDTLS_LIBS := -lmbedcrypto
   else
-    TARGET_LDFLAGS += -lmbedtls -lmbedx509 -lmbedcrypto
+    MBEDTLS_LIBS := -lmbedtls -lmbedx509 -lmbedcrypto
+  endif
+
+  ifneq ($(CONFIG_WPA_MBEDTLS_STATIC),)
+    TARGET_LDFLAGS += -Wl,-Bstatic $(MBEDTLS_LIBS) -Wl,-Bdynamic
+  else
+    TARGET_LDFLAGS += $(MBEDTLS_LIBS)
   endif
 
   ifeq ($(LOCAL_VARIANT),basic)
@@ -223,7 +230,7 @@ define Package/hostapd-mbedtls
 $(call Package/hostapd/Default,$(1))
   TITLE+= (mbedTLS full)
   VARIANT:=full-mbedtls
-  DEPENDS+=+PACKAGE_hostapd-mbedtls:libmbedtls
+  DEPENDS+=+(PACKAGE_hostapd-mbedtls&&!WPA_MBEDTLS_STATIC):libmbedtls
 endef
 
 Package/hostapd-mbedtls/description = $(Package/hostapd/description)
@@ -264,7 +271,7 @@ define Package/hostapd-basic-mbedtls
 $(call Package/hostapd/Default,$(1))
   TITLE+= (WPA-PSK, 11r and 11w)
   VARIANT:=basic-mbedtls
-  DEPENDS+=+PACKAGE_hostapd-basic-mbedtls:libmbedcrypto
+  DEPENDS+=+(PACKAGE_hostapd-basic-mbedtls&&!WPA_MBEDTLS_STATIC):libmbedcrypto
   DEFAULT_VARIANT:=1
 endef
 
@@ -331,7 +338,7 @@ define Package/wpad-mbedtls
 $(call Package/wpad/Default,$(1))
   TITLE+= (mbedTLS full)
   VARIANT:=wpad-full-mbedtls
-  DEPENDS+=+PACKAGE_wpad-mbedtls:libmbedtls
+  DEPENDS+=+(PACKAGE_wpad-mbedtls&&!WPA_MBEDTLS_STATIC):libmbedtls
 endef
 
 Package/wpad-mbedtls/description = $(Package/wpad/description)
@@ -372,7 +379,7 @@ define Package/wpad-basic-mbedtls
 $(call Package/wpad/Default,$(1))
   TITLE+= (mbedTLS, 11r, 11w)
   VARIANT:=wpad-basic-mbedtls
-  DEPENDS+=+PACKAGE_wpad-basic-mbedtls:libmbedcrypto
+  DEPENDS+=+(PACKAGE_wpad-basic-mbedtls&&!WPA_MBEDTLS_STATIC):libmbedcrypto
 endef
 
 define Package/wpad-basic-mbedtls/description
@@ -420,7 +427,7 @@ Package/wpad-mesh-wolfssl/description = $(Package/wpad-mesh/description)
 define Package/wpad-mesh-mbedtls
 $(call Package/wpad-mesh,$(1))
   TITLE+= (mbedTLS, 11s, SAE)
-  DEPENDS+=+PACKAGE_wpad-mesh-mbedtls:libmbedtls
+  DEPENDS+=+(PACKAGE_wpad-mesh-mbedtls&&!WPA_MBEDTLS_STATIC):libmbedtls
   VARIANT:=wpad-mesh-mbedtls
 endef
 
@@ -465,7 +472,7 @@ define Package/wpa-supplicant-mbedtls
 $(call Package/wpa-supplicant/Default,$(1))
   TITLE+= (mbedTLS full)
   VARIANT:=supplicant-full-mbedtls
-  DEPENDS+=+PACKAGE_wpa-supplicant-mbedtls:libmbedtls
+  DEPENDS+=+(PACKAGE_wpa-supplicant-mbedtls&&!WPA_MBEDTLS_STATIC):libmbedtls
 endef
 
 define Package/wpa-supplicant/config
@@ -502,7 +509,7 @@ define Package/wpa-supplicant-mesh-mbedtls
 $(call Package/wpa-supplicant-mesh/Default,$(1))
   TITLE+= (mbedTLS, 11s, SAE)
   VARIANT:=supplicant-mesh-mbedtls
-  DEPENDS+=+PACKAGE_wpa-supplicant-mesh-mbedtls:libmbedtls
+  DEPENDS+=+(PACKAGE_wpa-supplicant-mesh-mbedtls&&!WPA_MBEDTLS_STATIC):libmbedtls
 endef
 
 define Package/wpa-supplicant-basic
@@ -587,7 +594,7 @@ define Package/eapol-test-mbedtls
   TITLE+= (mbedTLS full)
   VARIANT:=supplicant-full-mbedtls
   CONFLICTS:=$(filter-out eapol-test-openssl ,$(filter-out eapol-test-mbedtls ,$(EAPOL_TEST_PROVIDERS)))
-  DEPENDS+=+PACKAGE_eapol-test-mbedtls:libmbedtls
+  DEPENDS+=+(PACKAGE_eapol-test-mbedtls&&!WPA_MBEDTLS_STATIC):libmbedtls
   PROVIDES:=eapol-test
 endef
 
