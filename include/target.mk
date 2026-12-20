@@ -96,6 +96,11 @@ ifeq ($(filter small_flash,$(FEATURES)),)
   DEFAULT_PACKAGES+=procd-ujail
 endif
 
+# nftables with JSON support (used by LuCI) on systems with enough storage
+ifeq ($(filter small_flash,$(FEATURES)),)
+  DEFAULT_PACKAGES.router+=nftables-json
+endif
+
 # legacy-sdcard upgrades need partx after writing the full image
 ifneq ($(filter legacy-sdcard,$(FEATURES)),)
   DEFAULT_PACKAGES+=partx-utils
