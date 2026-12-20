@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=apk
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 
 PKG_SOURCE_URL=https://gitlab.alpinelinux.org/alpine/apk-tools.git
 PKG_SOURCE_PROTO:=git
@@ -34,7 +34,7 @@ endef
 define Package/apk-mbedtls
   $(Package/apk/default)
   TITLE += (mbedtls)
-  DEPENDS +=+libmbedtls
+  DEPENDS +=+libmbedcrypto
   DEFAULT:=y if USE_APK
   VARIANT:=mbedtls
   DEFAULT_VARIANT:=1

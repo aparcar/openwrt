@@ -9,7 +9,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=mbedtls
 PKG_VERSION:=3.6.8
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 PKG_BUILD_FLAGS:=no-mips16 gc-sections no-lto
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.bz2
@@ -97,18 +97,38 @@ The aim of the mbedtls project is to provide a quality, open-source
 cryptographic library written in C and targeted at embedded systems.
 endef
 
+define Package/libmbedcrypto
+$(call Package/mbedtls/Default)
+  SECTION:=libs
+  CATEGORY:=Libraries
+  SUBMENU:=SSL
+  TITLE+= (crypto library)
+  ABI_VERSION:=16
+  MENU:=1
+endef
+
+define Package/libmbedcrypto/config
+	source "$(SOURCE)/Config.in"
+endef
+
+define Package/libmbedx509
+$(call Package/mbedtls/Default)
+  SECTION:=libs
+  CATEGORY:=Libraries
+  SUBMENU:=SSL
+  TITLE+= (X.509 library)
+  ABI_VERSION:=7
+  DEPENDS:=+libmbedcrypto
+endef
+
 define Package/libmbedtls
 $(call Package/mbedtls/Default)
   SECTION:=libs
   CATEGORY:=Libraries
   SUBMENU:=SSL
-  TITLE+= (library)
+  TITLE+= (TLS library)
   ABI_VERSION:=21
-  MENU:=1
-endef
-
-define Package/libmbedtls/config
-	source "$(SOURCE)/Config.in"
+  DEPENDS:=+libmbedx509
 endef
 
 define Package/mbedtls-util
@@ -119,9 +139,19 @@ $(call Package/mbedtls/Default)
   DEPENDS:=+libmbedtls
 endef
 
+define Package/libmbedcrypto/description
+$(call Package/mbedtls/Default/description)
+This package contains the mbedtls crypto library.
+endef
+
+define Package/libmbedx509/description
+$(call Package/mbedtls/Default/description)
+This package contains the mbedtls X.509 certificate library.
+endef
+
 define Package/libmbedtls/description
 $(call Package/mbedtls/Default/description)
-This package contains the mbedtls library.
+This package contains the mbedtls TLS library.
 endef
 
 define Package/mbedtls-util/description
@@ -166,9 +196,19 @@ define Build/InstallDev
 		$(1)/usr/lib/pkgconfig/
 endef
 
+define Package/libmbedcrypto/install
+	$(INSTALL_DIR) $(1)/usr/lib
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libmbedcrypto.so.* $(1)/usr/lib/
+endef
+
+define Package/libmbedx509/install
+	$(INSTALL_DIR) $(1)/usr/lib
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libmbedx509.so.* $(1)/usr/lib/
+endef
+
 define Package/libmbedtls/install
 	$(INSTALL_DIR) $(1)/usr/lib
-	$(CP) $(PKG_INSTALL_DIR)/usr/lib/lib*.so.* $(1)/usr/lib/
+	$(CP) $(PKG_INSTALL_DIR)/usr/lib/libmbedtls.so.* $(1)/usr/lib/
 endef
 
 define Package/mbedtls-util/install
@@ -177,5 +217,7 @@ define Package/mbedtls-util/install
 	$(INSTALL_BIN) $(PKG_INSTALL_DIR)/usr/bin/cert_req $(1)/usr/bin/
 endef
 
+$(eval $(call BuildPackage,libmbedcrypto))
+$(eval $(call BuildPackage,libmbedx509))
 $(eval $(call BuildPackage,libmbedtls))
 $(eval $(call BuildPackage,mbedtls-util))
