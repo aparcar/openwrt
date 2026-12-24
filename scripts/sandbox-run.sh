@@ -40,6 +40,11 @@
 
 set -e -o pipefail
 
+# The sandbox has the tree at its real path only. The working directory can be
+# a path through a symlink outside of the tree (the shared work directory of
+# the buildbot), which does not exist in the sandbox: use the real path.
+cd -P .
+
 host_root_dirs="usr bin sbin lib lib32 lib64 libx32 etc opt"
 setup_error=125
 
