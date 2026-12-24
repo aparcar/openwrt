@@ -529,6 +529,9 @@ store_dir() {
 					fail "apk failed to unpack the dev package $name"
 				}
 		fi
+		[ ! -f "$repo/$name.image" ] ||
+			tar -C "$dir.$$/target" -xf "$repo/$name.image" ||
+			fail "cannot unpack the image files of $name"
 		mv -T "$dir.$$" "$dir" 2>/dev/null || rm -rf "$dir.$$"
 	fi
 	echo "$dir"
@@ -624,7 +627,7 @@ devpkgs_refresh() {
 		for name in "$repo"/*.devdeps; do
 			[ -f "$name" ] || continue
 			name="${name%.devdeps}"
-			rm -f "$name".{apk,sha256,ifhash,devpkg,subdir,devdeps,files,closure}
+			rm -f "$name".{apk,image,sha256,ifhash,devpkg,subdir,devdeps,files,closure}
 		done
 		for name in "$repo"/*.provider; do
 			[ -f "$name" ] || continue
@@ -1572,9 +1575,9 @@ shared_files_drop() {
 # that the build put in bin (include/package-dev.mk). It must hold the files
 # that the build staged, as its consumers get these files from it: a file
 # that a build stages but does not pack is a violation. The copy of the
-# runtime files in root-*, the image files and the version files of the core
-# packages are only for the image build and the package index, which read
-# them from the real staging directory.
+# runtime files in root-* and the version files of the core packages are only
+# for the image build and the package index, which read them from the real
+# staging directory. The consumers get the image files too (image_files_pack).
 # A host build has no development package, and nothing outside of the
 # sandbox knows which files it installed: its dev package is packed here.
 # 1: tree
@@ -1625,6 +1628,19 @@ dev_package_take() {
 			sed -n 's/^\([<>]\) \([^\t]*\)\t.*/\1 \2/p' | LC_ALL=C sort -u -k2,2)
 	fi
 	rm -f "$priv/devpkg.want" "$priv/devpkg.have" "$priv/devpkg.first"
+}
+
+# The image files are not in the development package, but a boot loader can
+# need those of another package: U-Boot packs the bl31.bin of the Arm Trusted
+# Firmware. The sandbox keeps them next to the dev package. The dev package of
+# a host build holds all files.
+# 1: target files of the build
+image_files_pack() {
+	rm -f "$priv/dev.image"
+	[ -f "$priv/dev.devpkg" ] && [ -d "$1/image" ] || return 0
+	tar -C "$1" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+		-cf "$priv/dev.image" image ||
+		fail "cannot pack the image files"
 }
 
 # The list of the files of the dev package and its interface hash
@@ -1829,8 +1845,12 @@ staging_export() {
 	if [ -n "$(ls -A "$tree/target")$(ls -A "$tree/hostpkg")" ]; then
 		dev_package_take "$tree"
 		[ "$violations" = 0 ] || fail "the dev package does not hold the build files, see $SB_DIR/violations.log"
+		image_files_pack "$tree/target"
 		dev_files_list "$tree"
-		sha256sum < "$priv/dev.apk" > "$priv/dev.sha256"
+		{
+			cat "$priv/dev.apk"
+			[ ! -f "$priv/dev.image" ] || cat "$priv/dev.image"
+		} | sha256sum > "$priv/dev.sha256"
 	fi
 
 	lock_take
@@ -1840,7 +1860,7 @@ staging_export() {
 	closure_list > "$priv/dev.closure"
 	echo "$SB_SUBDIR" > "$repo/$dev_name.subdir"
 	if [ ! -f "$priv/dev.apk" ]; then
-		rm -f "$repo/$dev_name".{apk,files,closure,ifhash,sha256,devpkg} "$priv/dev.closure"
+		rm -f "$repo/$dev_name".{apk,image,files,closure,ifhash,sha256,devpkg} "$priv/dev.closure"
 		store_clean
 		lock_release
 		rm -rf "$tree"
@@ -1859,6 +1879,11 @@ staging_export() {
 		mv "$priv/dev.devpkg" "$repo/$dev_name.devpkg"
 	else
 		rm -f "$repo/$dev_name.devpkg"
+	fi
+	if [ -f "$priv/dev.image" ]; then
+		mv "$priv/dev.image" "$repo/$dev_name.image"
+	else
+		rm -f "$repo/$dev_name.image"
 	fi
 	mv "$priv/dev.apk" "$repo/$dev_name.apk"
 	store_clean
