@@ -156,8 +156,28 @@ seatbelt_profile() {
 	done
 }
 
-# The sandbox sees the system directories of the host and the tree, all of
-# them read-only. It does not see the home directory or other trees.
+# The host tools outside of the tree and of the system directories. The
+# prerequisite check links the tools that it finds into the host directory,
+# and a compiler can be a wrapper script in the home directory (the ccache
+# wrapper of the buildbot).
+host_tools_list() {
+	local entry dir
+
+	find "${SB_HOST_DIR:-$SB_TOPDIR/staging_dir/host}/bin" -maxdepth 1 \
+		-type l -lname '/*' -printf '%l\n' 2>/dev/null | sort -u |
+	while read -r entry; do
+		[ -f "$entry" ] || continue
+		case "$entry" in "$SB_TOPDIR"/*) continue ;; esac
+		for dir in $host_root_dirs; do
+			case "$entry" in "/$dir"/*) continue 2 ;; esac
+		done
+		echo "$entry"
+	done
+}
+
+# The sandbox sees the system directories of the host, the tree and the host
+# tools that the tree links to, all of them read-only. It does not see the
+# rest of the home directory or other trees.
 root_args_set() {
 	local entry real
 
@@ -177,6 +197,9 @@ root_args_set() {
 		--tmpfs "$HOME"
 		--ro-bind "$SB_TOPDIR" "$SB_TOPDIR"
 	)
+	while read -r entry; do
+		args+=(--ro-bind "$entry" "$entry")
+	done < <(host_tools_list)
 	# A src-link feed is a link to a directory outside of the tree.
 	real="$(feed_dirs_list)" || exit
 	for entry in $real; do
