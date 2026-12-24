@@ -1349,10 +1349,22 @@ hostpkg_find() {
 # packages. A package can add host files, but it cannot change a host file
 # of the core packages or of a build dependency.
 hostpkg_tree_check() {
-	local tree="$1" file lower
+	local tree="$1" file lower source
 
 	(cd "$tree" && find . ! -type d) > "$priv/tree.list"
 	while read -r file; do
+		# Python writes the bytecode of a module when it runs it. That of
+		# a module of another package is a cache and not a file of this one.
+		case "$file" in
+		*/__pycache__/*.pyc)
+			source="${file##*/}"
+			source="${file%/__pycache__/*}/${source%%.*}.py"
+			if [ -f "$priv/deps/hostpkg/$source" ] || [ -f "$SB_HOSTPKG_DIR/$source" ]; then
+				rm -f "$tree/$file"
+				continue
+			fi
+			;;
+		esac
 		for lower in "$priv/deps/hostpkg" "$SB_HOSTPKG_DIR"; do
 			path_exists "$lower/$file" || continue
 			file_same "$tree/$file" "$lower/$file" ||
@@ -1421,10 +1433,12 @@ staging_path_check() {
 }
 
 # A file that a build dependency ships is not a file of this package. The
-# package can touch it, but it cannot change it.
+# package can touch it, but it cannot change it. The files left out are in
+# tree.shared for dev_package_take.
 staging_tree_check() {
 	local tree="$1" file
 
+	: > "$priv/tree.shared"
 	(cd "$tree" && find . ! -type d) > "$priv/tree.list"
 	while read -r file; do
 		staging_path_check "$file"
@@ -1434,6 +1448,7 @@ staging_tree_check() {
 		esac
 		if file_same "$tree/$file" "$priv/deps/target/$file"; then
 			rm -f "$tree/$file"
+			echo "$file" >> "$priv/tree.shared"
 			continue
 		fi
 		variant_owns "./target/${file#./}" ||
@@ -1540,6 +1555,19 @@ tree_content() {
 	) | LC_ALL=C sort
 }
 
+# A build variant can depend on another variant of its source, which stages
+# the same files. staging_tree_check left these out of the tree, so leave
+# them out of the unpacked development package too.
+# 1: unpacked development package
+shared_files_drop() {
+	local file
+
+	while read -r file; do
+		path_exists "$1/$file" || continue
+		! file_same "$1/$file" "$priv/deps/target/$file" || rm -f "$1/$file"
+	done < "$priv/tree.shared"
+}
+
 # The dev package of a target build is its development package <source>-dev,
 # that the build put in bin (include/package-dev.mk). It must hold the files
 # that the build staged, as its consumers get these files from it: a file
@@ -1570,6 +1598,7 @@ dev_package_take() {
 		find "$bin_dir" -type f -name "$name-[0-9]*.apk"
 	} 2>/dev/null); do
 		devpkg_unpack "$file" "$name" "$priv/devpkg.tree" "$SB_STAGING_DIR"
+		shared_files_drop "$priv/devpkg.tree/target"
 		tree_content "$priv/devpkg.tree/target" "$SB_STAGING_DIR" > "$priv/devpkg.have"
 		rm -rf "$priv/devpkg.tree"
 		if cmp -s "$priv/devpkg.want" "$priv/devpkg.have"; then
