@@ -256,11 +256,12 @@ DEVPKG_INPUT_HASH = $(eval DEVPKG_INPUT_HASH := $(shell \
 		$(if $(filter %/kernel.mk,$(MAKEFILE_LIST)), \
 			-x 'kernel=$(LINUX_VERSION)~$(LINUX_VERMAGIC)' -x 'target=$(BOARD)/$(SUBTARGET)')))$(DEVPKG_INPUT_HASH)
 
-# A hook of Build/InstallDev. 1: staging tree
+# A hook of Build/InstallDev. The hooks are joined to one line, so each one
+# has to end its last command. 1: staging tree
 define DevPackage/InterfaceHash
 	mkdir -p $(1)/$(DEVPKG_INPUT_DIR) && \
 	$(SCRIPT_DIR)/devpkg-hash.sh interface $(1) $(TARGET_CROSS) $(STAGING_DIR) $(TOPDIR) \
-		> $(1)/$(DEVPKG_INPUT_DIR)/$(DEVPKG_NAME)
+		> $(1)/$(DEVPKG_INPUT_DIR)/$(DEVPKG_NAME) || exit 1;
 endef
 
 ifneq ($(CONFIG_DEVPKGS),)

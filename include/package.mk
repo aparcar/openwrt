@@ -183,8 +183,10 @@ include $(INCLUDE_DIR)/package-defaults.mk
 include $(INCLUDE_DIR)/package-dumpinfo.mk
 include $(INCLUDE_DIR)/package-pack.mk
 include $(INCLUDE_DIR)/package-bin.mk
-include $(INCLUDE_DIR)/package-dev.mk
+# The interface hash (package-dev.mk) covers the files that are left after the
+# hook in autotools.mk removed the *.la files.
 include $(INCLUDE_DIR)/autotools.mk
+include $(INCLUDE_DIR)/package-dev.mk
 
 _pkg_target:=$(if $(QUILT),,.)
 
