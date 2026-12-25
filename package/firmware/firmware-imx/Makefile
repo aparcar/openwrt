@@ -8,6 +8,7 @@ include $(TOPDIR)/rules.mk
 PKG_NAME:=firmware-imx
 PKG_VERSION:=8.28-994fa14
 PKG_RELEASE:=1
+PKG_DEV_VERSION:=$(subst -,~,$(PKG_VERSION))-r$(PKG_RELEASE)
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).bin
 PKG_SOURCE_URL:=https://www.nxp.com/lgfiles/NMG/MAD/YOCTO/

@@ -32,6 +32,7 @@ ifeq ($(AT91BOOTSTRAP_V4),n)
 endif
 
 PKG_RELEASE:=2
+PKG_DEV_VERSION:=$(PKG_VERSION:v%=%)-r$(PKG_RELEASE)
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/linux4sam/at91bootstrap.git

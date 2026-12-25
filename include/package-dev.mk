@@ -56,7 +56,8 @@ DEVPKG_SRCNAME := $(PKG_DIR_NAME)
 DEVPKG_NAME := $(DEVPKG_SRCNAME)$(if $(BUILD_VARIANT),-$(BUILD_VARIANT))-dev
 DEVPKG_SDK_DIR := usr/share/devpkg/sdk/$(DEVPKG_NAME)
 # PKG_DEV_VERSION is the version of a source package without PKG_VERSION and
-# PKG_RELEASE, for example of package/kernel/linux.
+# PKG_RELEASE, for example of package/kernel/linux, or of one whose
+# PKG_VERSION is not a valid apk version.
 DEVPKG_VERSION = $(or $(PKG_DEV_VERSION),$(if $(PKG_VERSION),$(PKG_VERSION)$(if $(PKG_RELEASE),-r$(PKG_RELEASE)),$(PKG_RELEASE)))
 DEVPKG_DIR = $(call FeedPackageDir,$(DEVPKG_NAME))-dev
 DEVPKG_FILE = $(DEVPKG_DIR)/$(DEVPKG_NAME)-$(DEVPKG_VERSION).apk

@@ -10,6 +10,7 @@ PKG_NAME:=apex
 # with some patches on top.
 PKG_VERSION:=1.6.10-openwrt
 PKG_RELEASE:=3
+PKG_DEV_VERSION:=$(PKG_VERSION:%-openwrt=%)-r$(PKG_RELEASE)
 
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/linusw/apex.git
