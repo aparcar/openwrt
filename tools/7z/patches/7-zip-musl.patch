@@ -9,11 +9,12 @@
        // if (ret2) ret = ret2;
  #endif
      }
-@@ -496,14 +496,12 @@ WRes Thread_Create_With_CpuSet(CThread *
+@@ -496,14 +496,14 @@ WRes Thread_Create_With_CpuSet(CThread *
      if (!ret)
      {
        p->_created = 1;
 -      /*
++#ifdef Z7_AFFINITY_SUPPORTED
        if (cpuSet)
        {
          // ret2 =
@@ -21,6 +22,7 @@
          // if (ret2) ret = ret2;
        }
 -      */
++#endif
      }
    }
    // ret2 =
