@@ -162,8 +162,8 @@ define Package/u-boot/install
 endef
 
 define Build/InstallDev
-	$(INSTALL_DIR) $(STAGING_DIR_HOST)/bin
-	$(INSTALL_BIN) $(PKG_BUILD_DIR)/tools/kwboot $(STAGING_DIR_HOST)/bin/
+	$(INSTALL_DIR) $(STAGING_DIR_IMAGE)
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/tools/kwboot $(STAGING_DIR_IMAGE)/$(BUILD_VARIANT)-kwboot
 endef
 
 $(eval $(call BuildPackage/U-Boot))
