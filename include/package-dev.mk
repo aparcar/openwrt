@@ -112,13 +112,14 @@ define DevPackage/Pack
 	  --info "license:$(PKG_LICENSE)" \
 	  --info "origin:$(patsubst $(TOPDIR)/%,%,$(if $(__pkg_source_makefile),$(__pkg_source_makefile),$(CURDIR)))" \
 	  --info "maintainer:$(PKG_MAINTAINER)" \
-	  --info "tags:openwrt:devpkg=$(DEVPKG_SRCNAME) openwrt:input=$(DEVPKG_INPUT_HASH)" \
+	  --info "tags:openwrt:devpkg=$(DEVPKG_SRCNAME)" \
 	  --info "depends:$(strip $(5))" \
 	  $(if $(strip $(6)),--info "provides:$(strip $(6))") \
 	  $(7) \
 	  --files "$(1)" \
 	  $(if $(CONFIG_SIGN_EACH_PACKAGE),$(if $(CONFIG_PKG_BUILD_SANDBOX),,--sign $(BUILD_KEY_APK_SEC)),) \
 	  --output "$(3)"
+	$(call DevPackage/InputHash,$(2),$(DEVPKG_VERSION))
 endef
 
 define Build/DevPackage
@@ -227,8 +228,8 @@ devpkg_keys = $(foreach dir,$(call qstrip,$(1)),KEYS_DIR=$(if $(filter /%,$(dir)
 # packages whose host builds it needs, the options of .config that change
 # every package, its PKG_CONFIG_DEPENDS, for kernel modules the kernel, and
 # the interface hashes of its build dependencies.
-# Every package and development package of it has the apk tag
-# openwrt:input=<hash>.
+# Only the package index states it (scripts/devpkg-index.sh), so that a package
+# stays the same if a new input gives the same result.
 #
 # The interface hash covers what a source stages for other packages, as far
 # as it changes their build: of a shared library its symbols, not its code.
@@ -256,6 +257,11 @@ DEVPKG_INPUT_HASH = $(eval DEVPKG_INPUT_HASH := $(shell \
 		-x 'variant=$(BUILD_VARIANT)' \
 		$(if $(filter %/kernel.mk,$(MAKEFILE_LIST)), \
 			-x 'kernel=$(LINUX_VERSION)~$(LINUX_VERMAGIC)' -x 'target=$(BOARD)/$(SUBTARGET)')))$(DEVPKG_INPUT_HASH)
+
+# 1: apk name, 2: version
+define DevPackage/InputHash
+	echo '$(1) $(2) $(DEVPKG_INPUT_HASH)' > $(PKG_INFO_DIR)/$(1).input
+endef
 
 # A hook of Build/InstallDev. The hooks are joined to one line, so each one
 # has to end its last command. 1: staging tree

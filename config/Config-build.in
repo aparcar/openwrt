@@ -96,7 +96,7 @@ menu "Global build settings"
 		  Before building a source package, look for its packages in
 		  the repositories below, built from the same input: the same
 		  Makefile and files, build system, options and interfaces of
-		  the build dependencies (the apk tag openwrt:input). If all
+		  the build dependencies (openwrt:input in their index). If all
 		  selected packages of the source and its development packages
 		  are there, use them instead of building. A package with
 		  local changes, a source tree (USE_SOURCE_DIR, git-src) or a

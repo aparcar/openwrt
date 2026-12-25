@@ -617,7 +617,7 @@ else
 	SOURCE_DATE_EPOCH=0 $(FAKEROOT) $(STAGING_DIR_HOST)/bin/apk mkpkg \
 	  --info "name:$(1)$$(ABIV_$(1))" \
 	  --info "version:$(VERSION)" \
-	  $$(if $$(APK_TAGS_$(1))$(CONFIG_DEVPKGS),--info "tags:$$(strip $$(APK_TAGS_$(1)) $(if $(CONFIG_DEVPKGS),openwrt:input=$$(DEVPKG_INPUT_HASH)))") \
+	  $$(if $$(APK_TAGS_$(1)),--info "tags:$$(APK_TAGS_$(1))") \
 	  $$(APK_INFO_$(1)) \
 	  --info "description:$$(call description_escape,$$(strip $$(Package/$(1)/description)))" \
 	  $(if $(findstring all,$(PKGARCH)),--info "arch:noarch",--info "arch:$(PKGARCH)") \
@@ -632,6 +632,7 @@ else
 	  --files "$$(IDIR_$(1))" \
 	  $(if $(CONFIG_SIGN_EACH_PACKAGE),$(if $(CONFIG_PKG_BUILD_SANDBOX),,--sign $(BUILD_KEY_APK_SEC)),) \
 	  --output "$$(PACK_$(1))"
+	$(if $(CONFIG_DEVPKGS),$$(call DevPackage/InputHash,$(1)$$(ABIV_$(1)),$(VERSION)))
 endif
 
 	@[ -f $$(PACK_$(1)) ]

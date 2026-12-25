@@ -241,6 +241,10 @@ ifneq ($(CONFIG_USE_APK),)
 			$(if $(CONFIG_SIGNED_PACKAGES),--sign $(BUILD_KEY_APK_SEC),) \
 			--output packages.adb \
 			*.apk; \
+		$(if $(CONFIG_DEVPKGS), \
+			APK=$(STAGING_DIR_HOST)/bin/apk \
+				$(SCRIPT_DIR)/devpkg-index.sh packages.adb $(PKG_INFO_DIR) $(TMP_DIR) \
+				$(if $(CONFIG_SIGNED_PACKAGES),--sign-key $(BUILD_KEY_APK_SEC));) \
 		$(STAGING_DIR_HOST)/bin/apk adbdump --format json packages.adb | \
 			$(SCRIPT_DIR)/make-index-json.py -f apk -a "$(ARCH_PACKAGES)" - > index.json; \
 		$(STAGING_DIR_HOST)/bin/apk adbdump --format json packages.adb | \

@@ -739,7 +739,7 @@ devpkgs_fetch() {
 		) > "$repo/$dep.files"
 		fetched+=("$dep")
 		log "took the development package $dep from the repositories"
-		echo "$SB_ID: $dep $(sed -n 's/^tag openwrt:input=/input /p' <<< "$fields")" >> "$SB_DIR/devpkgs.log"
+		echo "$SB_ID: $dep" >> "$SB_DIR/devpkgs.log"
 	done
 
 	for name in "${fetched[@]}"; do
@@ -1318,6 +1318,7 @@ dl_export() {
 # List the build files in the upper layer of the staging directory. Stamps
 # and file lists are private to the package. The install list changes with
 # every build and only the image build reads it, so it is not a build file.
+# Nor are the input hashes, which only the package index needs.
 # Arguments: the find action
 staging_find() {
 	(
@@ -1325,6 +1326,7 @@ staging_find() {
 		find . \( -path ./stamp -o -path ./packages -o -path './root-*/stamp' \
 			-o -path ./lib/apk -o -path ./etc/apk \
 			-o -path './pkginfo/*.install' -o -path './pkginfo/*.install.flags' \
+			-o -path './pkginfo/*.input' \
 			\) -prune -o \( -type f -o -type l -o -type d \) "$@"
 	)
 }
@@ -1394,6 +1396,24 @@ install_list_export() {
 		cp -p "$file" "$SB_STAGING_DIR/pkginfo/$name"
 	done
 	[ -f "$priv/staging/pkginfo/$own" ] || rm -f "$SB_STAGING_DIR/pkginfo/$own"
+	[ "$violations" = 0 ] || fail "the package breaks the rules, see $SB_DIR/violations.log"
+}
+
+# A package can only name its own packages (scripts/devpkg-index.sh).
+input_hash_export() {
+	local file name
+
+	for file in "$priv"/staging/pkginfo/*.input; do
+		[ -f "$file" ] || continue
+		name="$(basename "$file" .input)"
+		if [ -L "$file" ] || ! apk_name_allowed "$name" ||
+			! [[ "$(cat "$file")" =~ ^"$name"\ [^[:space:]]+\ [0-9a-f]{64}$ ]]; then
+			violation "wrong input hash: pkginfo/$name.input"
+			continue
+		fi
+		mkdir -p "$SB_STAGING_DIR/pkginfo"
+		cp -p "$file" "$SB_STAGING_DIR/pkginfo/$name.input"
+	done
 	[ "$violations" = 0 ] || fail "the package breaks the rules, see $SB_DIR/violations.log"
 }
 
@@ -2060,4 +2080,5 @@ install_list_export
 staging_export
 time_log staging
 bin_export
+input_hash_export
 time_log bin
