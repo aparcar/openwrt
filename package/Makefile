@@ -28,13 +28,8 @@ ifneq ($(CONFIG_SDK_DEVPKGS),)
 
   ifneq ($(CONFIG_PKG_BUILD_SANDBOX),)
     include $(INCLUDE_DIR)/version.mk
-    # As DEVPKG_SDK_REPOS of include/package-dev.mk
-    SANDBOX_DEVPKG_REPOS := $(foreach repo,$(or $(call qstrip,$(CONFIG_SDK_DEVPKGS_REPOS)), \
-	$(foreach r,$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
-		$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed)), \
-		$(r) $(r)-dev)), \
-	$(if $(or $(findstring ://,$(repo)),$(filter /%,$(repo))),$(repo),$(TOPDIR)/$(repo)))
-    SANDBOX_DEVPKG_KEYS := $(foreach dir,$(call qstrip,$(CONFIG_SDK_DEVPKGS_KEYS)),$(if $(filter /%,$(dir)),$(dir),$(TOPDIR)/$(dir)))
+    SANDBOX_DEVPKG_REPOS := $(call devpkg_repos,$(CONFIG_SDK_DEVPKGS_REPOS))
+    SANDBOX_DEVPKG_KEYS := $(call devpkg_paths,$(CONFIG_SDK_DEVPKGS_KEYS))
   endif
 endif
 

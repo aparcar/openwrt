@@ -17,6 +17,15 @@ endif
 # own (include/package-dev.mk), which images do not use.
 DEVPKG_SUBDIRS=$(addsuffix -dev,$(PACKAGE_SUBDIRS))
 
+# 1: URLs or directories (config string), relative to $(TOPDIR) or absolute
+devpkg_paths = $(strip $(foreach path,$(call qstrip,$(1)), \
+	$(if $(or $(findstring ://,$(path)),$(filter /%,$(path))),$(path),$(TOPDIR)/$(path))))
+# 1: repositories (config string), default: those of this release
+devpkg_repos = $(or $(call devpkg_paths,$(1)),$(strip \
+	$(foreach r,$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
+		$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed)), \
+		$(r) $(r)-dev)))
+
 opkg_package_files = $(wildcard \
 	$(foreach dir,$(PACKAGE_SUBDIRS), \
 	  $(foreach pkg,$(1), $(dir)/$(pkg)_*.ipk)))

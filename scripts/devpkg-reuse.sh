@@ -4,14 +4,13 @@
 # Use prebuilt packages instead of building a source package, see
 # include/package-dev.mk.
 #
-# devpkg-reuse.sh fetch <dir> <input hash> <repository>... -- <spec>... [-- <spec>...]
+# devpkg-reuse.sh fetch <dir> <input hash> <repository>... -- <spec>...
 #   Fetch the prebuilt packages of a source package if the repositories
 #   have all of them, built from the same input (apk tag
-#   openwrt:input=<hash>), and unpack each to <dir>/<name>/. A spec is
-#   <name>:<apk name>=<version>. The packages of the first list are needed,
-#   those of the second are used if they exist.
+#   openwrt:input=<hash> in the index, see devpkg-index.sh), and unpack each
+#   to <dir>/<name>/. A spec is <name>:<apk name>=<version>.
 #   Environment: APK, ARCH, KEYS_DIR (without it, signatures are not checked)
-#   Exit status: 0 if all needed packages were fetched, 1 if not.
+#   Exit status: 0 if all packages were fetched, 1 if not.
 #
 # devpkg-reuse.sh stage <dir> <staging tree> <staging dir> <topdir> <name>...
 #   Copy the unpacked development packages to a staging tree, with the files
@@ -84,109 +83,57 @@ esac
 
 dir="$2" hash="$3"
 shift 3
-repos=()
-while [ $# -gt 0 ] && [ "$1" != "--" ]; do
-	repos+=("$1")
-	shift
-done
-[ $# -gt 0 ] && shift
-needed=()
-while [ $# -gt 0 ] && [ "$1" != "--" ]; do
-	needed+=("$1")
-	shift
-done
-[ $# -gt 0 ] && shift
-optional=("$@")
 
 [ -n "$APK" ] && [ -n "$ARCH" ] || { echo "APK and ARCH must be set" >&2; exit 2; }
 
 tmp="$dir/tmp"
 rm -rf "$dir"
-mkdir -p "$tmp/root" "$tmp/apk"
+mkdir -p "$tmp/root" "$tmp/cache" "$tmp/apk"
 
-# The package entries of all indexes: "<name> <version> <tags>"
-apk_args=(--root "$tmp/root" --arch "$ARCH" --no-interactive --no-cache
-	--repositories-file /dev/null)
+# The cache gives query and fetch the same copy of a remote index.
+apk=("$APK" --root "$tmp/root" --arch "$ARCH" --no-interactive --cache-dir "$tmp/cache"
+	--repositories-file /dev/null --force-missing-repositories)
+[ "$(id -u)" = 0 ] || usermode=--usermode
 if [ -n "$KEYS_DIR" ]; then
-	apk_args+=(--keys-dir "$KEYS_DIR")
+	apk+=(--keys-dir "$KEYS_DIR")
 else
-	apk_args+=(--allow-untrusted)
+	apk+=(--allow-untrusted)
 fi
-n=0
-for repo in "${repos[@]}"; do
-	n=$((n + 1))
-	case "$repo" in
-	*://*)
-		index="$tmp/index.$n"
-		if command -v curl > /dev/null; then
-			curl -sfL --connect-timeout 10 -o "$index" "$repo/packages.adb"
-		else
-			wget -q -T 10 -O "$index" "$repo/packages.adb"
-		fi || { log "no index in $repo"; continue; }
-		;;
-	*)
-		index="$repo/packages.adb"
-		[ -f "$index" ] || { log "no index in $repo"; continue; }
-		;;
-	esac
-	apk_args+=(--repository "$repo/packages.adb")
-	"$APK" adbdump "$index" 2>/dev/null | awk '
-		function flush() { if (name != "") print name, version, tags; name = ""; tags = "" }
-		/^  - name: / { flush(); name = $3; next }
-		/^    version: / { version = $2; next }
-		/^    tags:/ { intags = 1; next }
-		/^      - / && intags { tags = tags " " $2; next }
-		{ intags = 0 }
-		END { flush() }
-	' >> "$tmp/packages"
+"${apk[@]}" $usermode --no-scripts add --initdb > /dev/null || exit 1
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+	apk+=(--repository "$1/packages.adb")
+	shift
 done
-touch "$tmp/packages"
+shift
 
-# 1: spec
+# Every package of this name and version has the input hash: apk fetch takes any.
+# 1: <apk name>=<version>
 lookup() {
-	local spec="$1" apkname version
-	apkname="${spec#*:}"
-	version="${apkname#*=}"
-	apkname="${apkname%%=*}"
-	awk -v name="$apkname" -v version="$version" -v tag="openwrt:input=$hash" '
-		$1 == name && $2 == version { for (i = 3; i <= NF; i++) if ($i == tag) found = 1 }
-		END { exit !found }
-	' "$tmp/packages"
+	"${apk[@]}" query --from none --all-matches --fields name,tags "$1" |
+		awk -v name="${1%%=*}" -v tag="openwrt:input=$hash" '
+			/^Name: / { own = ($2 == name); found += own }
+			/^Tags: / && own { for (i = 2; i <= NF; i++) if ($i == tag) { same++; break } }
+			END { exit !(found && found == same) }
+		'
 }
 
-fetch=()
-for spec in "${needed[@]}"; do
-	lookup "$spec" || { log "no prebuilt ${spec#*:} with input $hash"; exit 1; }
-	fetch+=("$spec")
+for spec in "$@"; do
+	lookup "${spec#*:}" || { log "no prebuilt ${spec#*:} with input $hash"; exit 1; }
 done
-for spec in "${optional[@]}"; do
-	lookup "$spec" && fetch+=("$spec")
-done
-
-# apk checks the signature of the index and the hash of each package.
-for spec in "${fetch[@]}"; do
+"${apk[@]}" fetch --output "$tmp/apk" "${@#*:}" > /dev/null || {
+	log "cannot fetch ${*#*:}"
+	exit 1
+}
+for spec in "$@"; do
 	apkname="${spec#*:}"
-	"$APK" "${apk_args[@]}" fetch --output "$tmp/apk" "${apkname%%=*}" > /dev/null || {
-		log "cannot fetch ${apkname%%=*}"
+	# A local index is not cached and can change before the fetch.
+	lookup "$apkname" || { log "$apkname changed during the fetch"; exit 1; }
+	mkdir -p "$dir/${spec%%:*}"
+	"$APK" extract --allow-untrusted --destination "$dir/${spec%%:*}" \
+		"$tmp/apk/${apkname%%=*}-${apkname#*=}.apk" > /dev/null || {
+		log "cannot unpack $apkname"
 		exit 1
 	}
-done
-
-for spec in "${fetch[@]}"; do
-	name="${spec%%:*}"
-	apkname="${spec#*:}"
-	version="${apkname#*=}"
-	apkname="${apkname%%=*}"
-	file="$tmp/apk/$apkname-$version.apk"
-	[ -f "$file" ] && "$APK" adbdump "$file" 2>/dev/null | grep -qxF "    - openwrt:input=$hash" || {
-		log "fetched $apkname is not version $version with input $hash"
-		exit 1
-	}
-	mkdir -p "$dir/$name"
-	"$APK" extract --allow-untrusted --destination "$dir/$name" "$file" > /dev/null || {
-		log "cannot unpack $file"
-		exit 1
-	}
-	log "using prebuilt $apkname-$version"
+	log "using prebuilt $apkname"
 done
 rm -rf "$tmp"

@@ -206,20 +206,6 @@ ifneq ($(CONFIG_SDK_DEVPKGS)$(CONFIG_DEVPKGS_REUSE),)
   endif
 endif
 
-DEVPKG_REPOS_DEFAULT = \
-	$(foreach r,$(VERSION_REPO)/targets/$(BOARD)/$(SUBTARGET)/packages \
-		$(foreach feed,$(sort base $(FEEDS_AVAILABLE)),$(VERSION_REPO)/packages/$(ARCH_PACKAGES)/$(feed)), \
-		$(r) $(r)-dev)
-# 1: repositories (config string): URLs or directories of a packages.adb,
-# a relative directory is relative to $(TOPDIR). Without any, the
-# repositories of this release on $(VERSION_REPO).
-devpkg_repos = $(strip $(or \
-	$(foreach repo,$(call qstrip,$(1)), \
-		$(if $(or $(findstring ://,$(repo)),$(filter /%,$(repo))),$(repo),$(TOPDIR)/$(repo))), \
-	$(DEVPKG_REPOS_DEFAULT)))
-# 1: directory of the keys of the repositories (config string)
-devpkg_keys = $(foreach dir,$(call qstrip,$(1)),KEYS_DIR=$(if $(filter /%,$(dir)),$(dir),$(TOPDIR)/$(dir)))
-
 # Input and interface hashes
 #
 # The input hash of a source package covers what its build depends on (see
@@ -323,7 +309,7 @@ define DevPackage/Reuse
       $(DEVPKG_REUSE_STAMP):
 	$(SCRIPT_DIR)/devpkg-reuse.sh clean $(DEVPKG_REUSE_DIR) $(PKG_BUILD_DIR)
 	if APK=$(STAGING_DIR_HOST)/bin/apk ARCH=$(ARCH_PACKAGES) \
-		$(call devpkg_keys,$(CONFIG_DEVPKGS_REUSE_KEYS)) \
+		KEYS_DIR=$(call devpkg_paths,$(CONFIG_DEVPKGS_REUSE_KEYS)) \
 		$(SCRIPT_DIR)/devpkg-reuse.sh fetch $(DEVPKG_REUSE_DIR) $(DEVPKG_INPUT_HASH) \
 			$(DEVPKG_REUSE_REPOS) -- $$(DEVPKG_RUNTIME) \
 			$(DEVPKG_NAME):$(DEVPKG_NAME)=$(DEVPKG_VERSION); then \
@@ -391,7 +377,7 @@ ifneq ($(filter prepare configure compile,$(MAKECMDGOALS)),)
 $(DEVPKG_SDK_STAMP):
 	$(call locked, \
 		APK=$(STAGING_DIR_HOST)/bin/apk ARCH=$(ARCH_PACKAGES) \
-		$(call devpkg_keys,$(CONFIG_SDK_DEVPKGS_KEYS)) \
+		KEYS_DIR=$(call devpkg_paths,$(CONFIG_SDK_DEVPKGS_KEYS)) \
 		$(SCRIPT_DIR)/devpkg-install.sh $(STAGING_DIR) $(TOPDIR) \
 			$(DEVPKG_SDK_REPOS) -- $(DEVPKG_DEPENDS), \
 		devpkg-install)
