@@ -1,0 +1,63 @@
+From: Paul Spooren <mail@aparcar.org>
+Date: Fri, 25 Dec 2026 00:45:00 +0100
+Subject: [PATCH] KVM: arm64: gen-hyprel: use portable format specifiers
+
+gen-hyprel is a host program. It prints uint64_t, Elf64_Off and off_t
+values with %lu and %lx, which only matches on hosts where these types
+are unsigned long. On macOS they are (unsigned) long long, and with
+CONFIG_WERROR=y the build fails:
+
+  gen-hyprel.c:233:2: error: format specifies type 'unsigned long' but
+  the argument has type 'Elf64_Off' (aka 'unsigned long long')
+
+Use PRIu64/PRIx64 for the 64-bit ELF values, and %zu for size_t, casting
+st_size to size_t like the sizeof() it is compared with.
+
+Signed-off-by: Paul Spooren <mail@aparcar.org>
+---
+--- a/arch/arm64/kvm/hyp/nvhe/gen-hyprel.c
++++ b/arch/arm64/kvm/hyp/nvhe/gen-hyprel.c
+@@ -28,6 +28,7 @@
+ #include <endian.h>
+ #include <errno.h>
+ #include <fcntl.h>
++#include <inttypes.h>
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -230,7 +231,7 @@
+ /* Find a section by its offset from the beginning of the file. */
+ static inline Elf64_Shdr *section_by_off(Elf64_Off off)
+ {
+-	assert_ne(off, 0UL, "%lu");
++	assert_ne(off, (Elf64_Off)0, "%" PRIu64);
+ 	return elf_ptr(Elf64_Shdr, off);
+ }
+ 
+@@ -276,7 +277,7 @@
+ 	close(fd);
+ 
+ 	/* Get pointer to the ELF header. */
+-	assert_ge(stat.st_size, sizeof(*elf.ehdr), "%lu");
++	assert_ge((size_t)stat.st_size, sizeof(*elf.ehdr), "%zu");
+ 	elf.ehdr = elf_ptr(Elf64_Ehdr, 0);
+ 
+ 	/* Check the ELF magic. */
+@@ -340,7 +341,7 @@
+ 	 * a symbol at the beginning of the relocated section, and <offset>
+ 	 * is `rela->r_offset`.
+ 	 */
+-	printf(".reloc %lu, R_AARCH64_PREL32, %s%s + 0x%lx\n",
++	printf(".reloc %zu, R_AARCH64_PREL32, %s%s + 0x%" PRIx64 "\n",
+ 	       reloc_offset, HYP_SECTION_SYMBOL_PREFIX, sh_orig_name,
+ 	       elf64toh(rela->r_offset));
+ 
+@@ -376,7 +377,7 @@
+ 		uint32_t type = (uint32_t)elf64toh(rela->r_info);
+ 
+ 		/* Check that rela points inside the relocated section. */
+-		assert_lt(elf64toh(rela->r_offset), elf64toh(sh_orig->sh_size), "0x%lx");
++		assert_lt(elf64toh(rela->r_offset), elf64toh(sh_orig->sh_size), "0x%" PRIx64);
+ 
+ 		switch (type) {
+ 		/*
