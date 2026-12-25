@@ -26,7 +26,7 @@ define Build/boot-common
 	rm -f $@.boot
 	mkfs.fat -n boot -C $@.boot $(FAT32_BLOCKS)
 	mcopy -i $@.boot $(KDIR)/COPYING.linux ::
-	$(if $(CONFIG_PACKAGE_bcm27xx-gpu-fw),mcopy -i $@.boot $(KDIR)/LICENCE.broadcom ::,)
+	$(if $(CONFIG_PACKAGE_bcm27xx-gpu-fw),mcopy -i $@.boot $(STAGING_DIR_IMAGE)/LICENCE.broadcom ::,)
 	mcopy -i $@.boot $@-cmdline.txt ::cmdline.txt
 	mcopy -i $@.boot config.txt ::
 	mcopy -i $@.boot $@-distroconfig.txt ::distroconfig.txt
@@ -40,26 +40,26 @@ define Build/boot-common
 endef
 
 define Build/boot-2708
-	mcopy -i $@.boot $(KDIR)/bootcode.bin ::
-	mcopy -i $@.boot $(KDIR)/start.elf ::
-	mcopy -i $@.boot $(KDIR)/start_cd.elf ::
-	mcopy -i $@.boot $(KDIR)/start_db.elf ::
-	mcopy -i $@.boot $(KDIR)/start_x.elf ::
-	mcopy -i $@.boot $(KDIR)/fixup.dat ::
-	mcopy -i $@.boot $(KDIR)/fixup_cd.dat ::
-	mcopy -i $@.boot $(KDIR)/fixup_db.dat ::
-	mcopy -i $@.boot $(KDIR)/fixup_x.dat ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/bootcode.bin ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/start.elf ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/start_cd.elf ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/start_db.elf ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/start_x.elf ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/fixup.dat ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/fixup_cd.dat ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/fixup_db.dat ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/fixup_x.dat ::
 endef
 
 define Build/boot-2711
-	mcopy -i $@.boot $(KDIR)/start4.elf ::
-	mcopy -i $@.boot $(KDIR)/start4cd.elf ::
-	mcopy -i $@.boot $(KDIR)/start4db.elf ::
-	mcopy -i $@.boot $(KDIR)/start4x.elf ::
-	mcopy -i $@.boot $(KDIR)/fixup4.dat ::
-	mcopy -i $@.boot $(KDIR)/fixup4cd.dat ::
-	mcopy -i $@.boot $(KDIR)/fixup4db.dat ::
-	mcopy -i $@.boot $(KDIR)/fixup4x.dat ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/start4.elf ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/start4cd.elf ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/start4db.elf ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/start4x.elf ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/fixup4.dat ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/fixup4cd.dat ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/fixup4db.dat ::
+	mcopy -i $@.boot $(STAGING_DIR_IMAGE)/fixup4x.dat ::
 endef
 
 define Build/sdcard-img
