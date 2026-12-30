@@ -349,6 +349,7 @@ let
     (staticLib elfutils)
     libresslStatic
     (staticLib lzo)
+    (staticLib flex)
   ];
   # Only archives, or the linker would prefer the shared ones next to them.
   staticFiles = pkgs.runCommand "openwrt-host-libraries" { } ''
@@ -359,6 +360,12 @@ let
       for f in $p/lib/pkgconfig/*.pc; do [ ! -e $f ] || ln -sf $f $out/lib/pkgconfig/; done
     done
   '';
+
+  only = paths: pathsToLink: pkgs.buildEnv {
+    name = "openwrt-tools-part";
+    ignoreCollisions = true;
+    inherit paths pathsToLink;
+  };
 
   programs = map lib.getBin (
     with pkgs;
@@ -376,7 +383,7 @@ pkgs.buildEnv {
   name = "openwrt-host-tools";
   # earlier entries win
   ignoreCollisions = true;
-  paths = [ names meson mkimage lzma rust gnulib staticFiles llvmBpf ]
+  paths = [ names meson mkimage lzma (only [ rust ] [ "/bin" "/lib/rustlib" ]) gnulib staticFiles llvmBpf ]
     ++ extra
     ++ [
       pkgs.autoconf-archive
@@ -388,7 +395,8 @@ pkgs.buildEnv {
       cmake
       (lib.getLib pkgs.fakeroot)
     ]
-    ++ programs
+    # without the shared libraries, which the linker would prefer
+    ++ [ (only programs [ "/bin" ]) ]
     ++ [ pkgs.bison ];
   pathsToLink = [
     "/bin"
@@ -402,4 +410,8 @@ pkgs.buildEnv {
     "/share/gnulib"
     "/share/libtool"
   ];
+  postBuild = ''
+    shared="$(find -L $out/lib -maxdepth 1 -name '*.so*' ! -name 'libfakeroot*')"
+    [ -z "$shared" ] || { echo "shared libraries for the host: $shared"; exit 1; }
+  '';
 }
