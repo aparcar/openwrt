@@ -31,4 +31,5 @@ Limits:
 - A change in `include/`, `scripts/`, `config/` or `tools/` rebuilds everything,
   a change of the kernel patches of a target rebuilds its toolchain.
 - Only x86_64-linux build hosts.
-- Tested with mediatek/filogic only, a full image build is not confirmed yet.
+- Only a build of the OpenWrt One image (mediatek/filogic) is tested, not on the
+  device. SDK, ImageBuilder and NixOS hosts are untested.
