@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: GPL-2.0-only
+{
+  description = "OpenWrt build host: prerequisites, host tools and cross toolchain";
+
+  inputs.nixpkgs.url = "https://channels.nixos.org/nixos-26.11/nixexprs.tar.xz";
+
+  outputs =
+    { nixpkgs, ... }:
+    let
+      inherit (nixpkgs) lib;
+      # nix/sources.json lists the prebuilt Rust toolchain of this system only.
+      forAllSystems = f: lib.genAttrs [ "x86_64-linux" ] (s: f nixpkgs.legacyPackages.${s});
+      hostFor = pkgs: import ./nix/host.nix { inherit pkgs lib; };
+    in
+    {
+      # .#toolchain-<board>-<subtarget>
+      packages = forAllSystems (pkgs: (hostFor pkgs).packages);
+
+      devShells = forAllSystems (pkgs: {
+        default = pkgs.mkShell {
+          packages = (hostFor pkgs).prerequisites ++ [ (hostFor pkgs).ltoBinutils ];
+          # OpenWrt sets the hardening flags of target code itself, and the
+          # host tools are not written for the ones nixpkgs adds.
+          hardeningDisable = [ "all" ];
+          # Some packages take these from the environment for target code.
+          shellHook = ''
+            unset AR AS CC CXX LD NM OBJCOPY OBJDUMP RANLIB READELF SIZE STRINGS STRIP
+            unset SOURCE_DATE_EPOCH
+          '';
+        };
+      });
+    };
+}
