@@ -21,8 +21,7 @@ well, set CONFIG_DEVEL and CONFIG_AUTOREMOVE, and run `nix/setup.sh` before
 | `setup.sh` | checks `.config`, builds the toolchain and installs it |
 | `install.sh` | copies a toolchain into a buildroot and refreshes the stamps |
 
-`tools/<name>/` holds the patches, files and sources that `tools.nix` uses. The
-Makefiles there are not read any more.
+`tools/<name>/` holds the patches, files and sources that `tools.nix` uses.
 
 Limits:
 

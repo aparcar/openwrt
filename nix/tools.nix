@@ -24,14 +24,7 @@ let
     let
       dir = ../tools + "/${name}/patches";
     in
-    map (f: dir + "/${f}") (
-      lib.filter (f: !lib.elem f unusedPatches) (lib.naturalSort (lib.attrNames (builtins.readDir dir)))
-    );
-  # Nothing is relocated any more, and the last one is for the libtool tests.
-  unusedPatches = [
-    "000-relocatable.patch"
-    "140-don-t-quote-SHELL-in-Makefile.am.patch"
-  ];
+    map (f: dir + "/${f}") (lib.naturalSort (lib.attrNames (builtins.readDir dir)));
 
   # A tool that nixpkgs lacks. The host compiler gets no hardening flags, as
   # these tools are not written for them.
