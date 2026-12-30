@@ -189,12 +189,8 @@ xconfig: scripts/config/qconf prepare-tmpinfo FORCE
 
 prepare_kernel_conf: .config toolchain/install FORCE
 
-ifeq ($(wildcard $(STAGING_DIR_HOST)/bin/quilt),)
-  prepare_kernel_conf:
-	@+$(SUBMAKE) -r tools/quilt/compile
-else
-  prepare_kernel_conf: ;
-endif
+prepare_kernel_conf:
+	@+$(SUBMAKE) -r tools/compile
 
 kernel_oldconfig: prepare_kernel_conf
 	$(_SINGLE)$(NO_TRACE_MAKE) -C target/linux oldconfig
@@ -231,12 +227,12 @@ printdb: FORCE
 	@$(_SINGLE)$(NO_TRACE_MAKE) -p $@ V=99 DUMP_TARGET_DB=1 2>&1
 
 ifndef SDK
-  DOWNLOAD_DIRS = tools/download toolchain/download package/download target/download
+  DOWNLOAD_DIRS = toolchain/download package/download target/download
 else
   DOWNLOAD_DIRS = package/download
 endif
 
-download: .config FORCE $(if $(wildcard $(STAGING_DIR_HOST)/bin/flock),,tools/flock/compile) $(if $(wildcard $(STAGING_DIR_HOST)/bin/zstd),,tools/zstd/compile)
+download: .config FORCE $(if $(SDK),,tools/compile)
 	@+$(foreach dir,$(DOWNLOAD_DIRS),$(SUBMAKE) $(dir);)
 
 clean dirclean: .config

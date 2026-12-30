@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Builds tools/ and toolchain/ with OpenWrt's own Makefiles, inside the Nix
-# sandbox. The output holds staging_dir plus the empty stamp files of
-# build_dir, the layout that scripts/ext-tools.sh restores as well, so make
-# checks the stamps itself and builds whatever the output does not cover.
+# Builds toolchain/ with OpenWrt's own Makefiles, inside the Nix sandbox. The
+# output holds the toolchain directory of staging_dir plus the empty stamp
+# files of build_dir, so make checks the stamps itself and builds whatever the
+# output does not cover. The host tools are in tools.nix.
 { pkgs, lib }:
 let
   fs = lib.fileset;
   root = ../.;
+
+  hostTools = import ./tools.nix { inherit pkgs lib; };
 
   # Only the programs. As regular inputs these packages would also put the
   # headers and libraries they come with, such as OpenSSL and zlib, in the way
@@ -42,7 +44,7 @@ let
     chmod +x $out/bin/*
   '';
 
-  # Every source of tools/ and toolchain/, written by nix/update-sources.sh.
+  # Every source of toolchain/, written by nix/update-sources.sh.
   dl = pkgs.linkFarm "openwrt-dl" (
     lib.mapAttrs (
       file: sha256:
@@ -64,7 +66,8 @@ let
     ../include
     ../rules.mk
     ../scripts
-    ../tools
+    ../tools/Makefile
+    ../tools/include
     ../package/Makefile
     ../toolchain/info.mk
     ../target/Config.in
@@ -95,27 +98,15 @@ let
       )
     );
 
-  # The target scan needs the name, the features and the kernel version.
-  targetMeta = board: [
-    (root + "/target/linux/${board}/Makefile")
-    (fs.fileFilter (f: f.name == "target.mk") (root + "/target/linux/${board}"))
-    (fs.fileFilter (f: lib.hasPrefix "kernel-" f.name) ../target/linux/generic)
-  ];
-
-  # The prebuilt Rust toolchain asks for the loader of a common distribution.
-  foreignLoader = "/lib64/ld-linux-x86-64.so.2";
-  foreignLibs = lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib pkgs.zlib ];
-
   # Runs make in a root with /usr/bin/env, which rules.mk uses as SHELL. The
   # sandbox has none, and patching the scripts would change the hashes that
-  # the stamps of tools/ are named after.
+  # the stamps are named after.
   owrtBuild =
     {
       name,
       board,
       subtarget,
       files,
-      base ? null,
       goal,
       extraConfig ? "",
     }:
@@ -125,7 +116,7 @@ let
         inherit root;
         fileset = fs.unions (common ++ files);
       };
-      nativeBuildInputs = prerequisites ++ [ pkgs.stdenv.cc pkgs.bubblewrap pkgs.patchelf ];
+      nativeBuildInputs = prerequisites ++ [ pkgs.stdenv.cc pkgs.bubblewrap ];
       hardeningDisable = [ "all" ];
       dontConfigure = true;
       dontFixup = true;
@@ -145,12 +136,10 @@ let
         echo nix > version
         echo 1 > version.date
         printf '%s' "$config" > .config
-        ${lib.optionalString (base != null) "bash ${./install.sh} ${base} ."}
       '';
       buildPhase = ''
         export HOME=$NIX_BUILD_TOP
-        # cmake looks for iconv.h in /usr/include only
-        export CMAKE_INCLUDE_PATH=${lib.getDev pkgs.stdenv.cc.libc}/include
+        export OPENWRT_HOST_TOOLS=${hostTools}
         mkdir -p feeds package
         touch feeds.conf
         # prereq descends into image, which is not an input on purpose
@@ -160,28 +149,14 @@ let
           --bind $NIX_BUILD_TOP $NIX_BUILD_TOP --tmpfs /tmp \
           --ro-bind ${pkgs.bash}/bin/sh /bin/sh \
           --ro-bind ${pkgs.coreutils}/bin/env /usr/bin/env \
-          --ro-bind ${pkgs.nix-ld}/libexec/nix-ld ${foreignLoader} \
-          --setenv NIX_LD ${pkgs.stdenv.cc.bintools.dynamicLinker} \
-          --setenv NIX_LD_LIBRARY_PATH ${foreignLibs} \
           --chdir $PWD \
-          bash -c 'make defconfig && make $goal -j$NIX_BUILD_CORES'
+          bash -c 'make defconfig && make $goal V=s -j$NIX_BUILD_CORES'
       '';
       installPhase = ''
         mkdir -p $out/staging_dir $out/build_dir
         cp .config $out/config
-        cp -a staging_dir/host $out/staging_dir/
-        for d in staging_dir/toolchain-*; do [ ! -d $d ] || cp -a $d $out/staging_dir/; done
-        rm -f $out/staging_dir/host/.prereq-build $out/staging_dir/*/stamp/.t*_compile*
-        # let the Rust toolchain run where the usual loader does not exist
-        if [ -f staging_dir/host/stamp/.rust_files ]; then
-          (cd $out/staging_dir/host; while read -r f; do
-            needed="$(patchelf --print-needed "$f" 2>/dev/null)" || continue
-            [ "$(patchelf --print-interpreter "$f" 2>/dev/null)" != ${foreignLoader} ] || \
-              patchelf --set-interpreter ${pkgs.stdenv.cc.bintools.dynamicLinker} "$f"
-            ! grep -qE '^lib(gcc_s|z|stdc\+\+)\.so' <<<"$needed" || \
-              patchelf --add-rpath ${foreignLibs} "$f"
-          done < stamp/.rust_files)
-        fi
+        cp -a staging_dir/toolchain-* $out/staging_dir/
+        rm -f $out/staging_dir/*/stamp/.t*_compile*
         # links into the build tree, which prereq makes again
         find $out -lname "$PWD/*" -delete
         (cd build_dir; find . -maxdepth 4 -type f -empty \
@@ -190,22 +165,12 @@ let
       '';
     };
 
-  mkTools =
-    { board, subtarget, extraConfig ? "" }:
-    owrtBuild {
-      name = "openwrt-tools-${board}-${subtarget}";
-      inherit board subtarget extraConfig;
-      files = targetMeta board;
-      goal = "tools/compile";
-    };
-
   mkToolchain =
-    { board, subtarget, extraConfig ? "" }@args:
+    { board, subtarget, extraConfig ? "" }:
     owrtBuild {
       name = "openwrt-toolchain-${board}-${subtarget}";
       inherit board subtarget extraConfig;
       files = [ ../toolchain (targetFiles board) ];
-      base = mkTools args;
       goal = "toolchain/compile";
     };
 
@@ -223,11 +188,8 @@ let
   ) (lib.remove "generic" (dirs ../target/linux));
 in
 {
-  inherit prerequisites ltoBinutils mkTools mkToolchain;
-  packages = lib.listToAttrs (
-    lib.concatMap (t: [
-      (lib.nameValuePair "tools-${t.board}-${t.subtarget}" (mkTools t))
-      (lib.nameValuePair "toolchain-${t.board}-${t.subtarget}" (mkToolchain t))
-    ]) targets
+  inherit prerequisites ltoBinutils hostTools mkToolchain;
+  packages = { tools = hostTools; } // lib.listToAttrs (
+    map (t: lib.nameValuePair "toolchain-${t.board}-${t.subtarget}" (mkToolchain t)) targets
   );
 }

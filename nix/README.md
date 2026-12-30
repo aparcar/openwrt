@@ -1,35 +1,44 @@
 # Host tools and toolchain from Nix (experiment)
 
-Nix builds `tools/` and `toolchain/` with OpenWrt's own Makefiles, patches and
-options in its sandbox. `make` then only builds packages and images. Nothing
-changes for a build without Nix.
+`make` has no rules for host tools any more. They come from `nix/tools.nix`:
+stock tools from nixpkgs, plus the ones that nixpkgs lacks or that OpenWrt
+patches. `tools/Makefile` only links the result into `staging_dir/host`, so
+building requires Nix.
 
-	nix develop                 # shell with the host prerequisites
-	make menuconfig             # set CONFIG_DEVEL and CONFIG_AUTOREMOVE
-	nix/setup.sh                # build or fetch the toolchain, install it
+	nix develop                 # shell with the prerequisites and host tools
+	make menuconfig
 	make -j$(nproc)
+
+`make` builds the toolchain from `toolchain/` as before. To take it from Nix as
+well, set CONFIG_DEVEL and CONFIG_AUTOREMOVE, and run `nix/setup.sh` before
+`make`.
 
 | File | Purpose |
 | --- | --- |
-| `host.nix` | derivations `tools-<board>-<subtarget>` and `toolchain-<board>-<subtarget>` |
-| `sources.json` | hashes of all sources, written by `update-sources.sh` |
-| `setup.sh` | checks `.config`, builds the output and installs it |
-| `install.sh` | copies an output into a buildroot and refreshes the stamps |
+| `tools.nix` | `.#tools`, the content of `staging_dir/host`, with its source hashes |
+| `host.nix` | prerequisites, and `.#toolchain-<board>-<subtarget>` |
+| `sources.json` | hashes of the toolchain sources, written by `update-sources.sh` |
+| `setup.sh` | checks `.config`, builds the toolchain and installs it |
+| `install.sh` | copies a toolchain into a buildroot and refreshes the stamps |
 
-The output holds `staging_dir` and the empty stamp files of `build_dir`, like
-the archives for `scripts/ext-tools.sh`. `make` checks these stamps, so a tool
-that the output lacks, or whose files differ, is built in the buildroot.
+`tools/<name>/` holds the patches, files and sources that `tools.nix` uses. The
+Makefiles there are not read any more.
 
 Limits:
 
-- `CONFIG_AUTOREMOVE=y` is required. Without it the stamps of `tools/` are named
-  after paths and times instead of file contents.
-- Only the default toolchain options of a target are covered. `setup.sh` stops
-  when `.config` asks for others.
-- `sources.json` must be updated with each version bump in `tools/` or
-  `toolchain/`, and with each kernel update.
-- A change in `include/`, `scripts/`, `config/` or `tools/` rebuilds everything,
-  a change of the kernel patches of a target rebuilds its toolchain.
-- Only x86_64-linux build hosts.
-- Only a build of the OpenWrt One image (mediatek/filogic) is tested, not on the
-  device. SDK, ImageBuilder and NixOS hosts are untested.
+- Every target gets the same tools, whatever `.config` says. Options that select
+  a tool or a version of it, such as the ones for Rust and LLVM, have no effect
+  on it. e500v2 targets need a patched Rust, which is missing.
+- After an update of the tools, files that the new version no longer has stay in
+  `staging_dir/host` until `make dirclean`.
+- The prebuilt toolchain covers only the default options of a target. `setup.sh`
+  stops when `.config` asks for others.
+- `sources.json` must be updated with each version bump in `toolchain/` and with
+  each kernel update.
+- A change in `include/`, `scripts/` or `config/`, or of the kernel patches of a
+  target, rebuilds the prebuilt toolchain.
+- Only x86_64-linux build hosts. Some packages call `/bin/bash`, which NixOS does
+  not have.
+- SDK and ImageBuilder archives do not work without Nix: they copy
+  `staging_dir/host/bin`, which holds links into the Nix store.
+- Tested with one image, OpenWrt One (mediatek/filogic), not on the device.

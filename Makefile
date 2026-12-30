@@ -48,7 +48,7 @@ $(target/stamp-compile): $(toolchain/stamp-compile) $(tools/stamp-compile) $(BUI
 $(package/stamp-compile): $(target/stamp-compile) $(package/stamp-cleanup)
 $(package/stamp-install): $(package/stamp-compile)
 $(target/stamp-install): $(package/stamp-compile) $(package/stamp-install)
-check: $(tools/stamp-check) $(toolchain/stamp-check) $(package/stamp-check)
+check: $(toolchain/stamp-check) $(package/stamp-check)
 
 printdb:
 	@true

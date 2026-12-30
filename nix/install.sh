@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Copy a prebuilt tools or toolchain output into a buildroot.
+# Copy a prebuilt toolchain into a buildroot.
 #
 # Usage: install.sh <nix output> <topdir>
 set -e

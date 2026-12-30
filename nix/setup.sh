@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
 #
-# Build the tools and the toolchain of the target in .config with Nix, or
-# fetch them from a binary cache, and install them into this buildroot. make
+# Build the toolchain of the target in .config with Nix, or fetch it from a
+# binary cache, and install it into this buildroot. make
 # then starts with the packages and builds only what the output lacks.
 set -e
 
@@ -12,13 +12,13 @@ die() { echo "$0: $*" >&2; exit 1; }
 
 [ -f .config ] || die "no .config, run make menuconfig first"
 grep -q '^CONFIG_AUTOREMOVE=y' .config || \
-	die "set CONFIG_AUTOREMOVE=y, the stamps of tools/ depend on it"
+	die "set CONFIG_AUTOREMOVE=y, the names of the stamps depend on it"
 
 board="$(sed -n 's/^CONFIG_TARGET_BOARD="\(.*\)"/\1/p' .config)"
 subtarget="$(sed -n 's/^CONFIG_TARGET_SUBTARGET="\(.*\)"/\1/p' .config)"
 
 # The link in staging_dir keeps the garbage collector away from the store
-# paths that the installed tools need.
+# paths that the installed toolchain needs.
 mkdir -p staging_dir
 link="staging_dir/.nix-toolchain"
 nix --extra-experimental-features 'nix-command flakes' \
@@ -34,4 +34,4 @@ diff <(options "$link/config") <(options .config) >&2 || \
 	die "the toolchain options of .config differ from the prebuilt toolchain (<), not installed"
 
 nix/install.sh "$link" .
-echo "Installed the tools and the toolchain of $board/$subtarget."
+echo "Installed the toolchain of $board/$subtarget."
