@@ -8,8 +8,12 @@
     { nixpkgs, ... }:
     let
       inherit (nixpkgs) lib;
-      # nix/tools.nix names the prebuilt Rust toolchain of this system only.
-      forAllSystems = f: lib.genAttrs [ "x86_64-linux" ] (s: f nixpkgs.legacyPackages.${s});
+      # nix/tools.nix names the prebuilt Rust toolchains of these.
+      forAllSystems = f: lib.genAttrs [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ] (s: f nixpkgs.legacyPackages.${s});
       hostFor = pkgs: import ./nix/host.nix { inherit pkgs lib; };
     in
     {
@@ -18,7 +22,8 @@
 
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
-          packages = (hostFor pkgs).prerequisites ++ [ (hostFor pkgs).ltoBinutils ];
+          packages = (hostFor pkgs).prerequisites
+            ++ lib.optional pkgs.stdenv.hostPlatform.isLinux (hostFor pkgs).ltoBinutils;
           # tools/Makefile links these into staging_dir/host
           OPENWRT_HOST_TOOLS = (hostFor pkgs).hostTools;
           # OpenWrt sets the hardening flags of target code itself, and the

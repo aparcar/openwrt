@@ -25,6 +25,14 @@ let
           gnugrep gnumake gnused gnutar gzip patch perl pkg-config python3
           rsync unzip util-linux wget which xz
         ]
+        # rules.mk calls these on macOS
+        ++ lib.optional stdenv.hostPlatform.isDarwin (
+          runCommand "openwrt-coreutils-g" { } ''
+            mkdir -p $out/bin
+            ln -s ${coreutils}/bin/true $out/bin/gtrue
+            ln -s ${coreutils}/bin/false $out/bin/gfalse
+          ''
+        )
       );
     })
     pkgs.ncurses
@@ -189,7 +197,10 @@ let
 in
 {
   inherit prerequisites ltoBinutils hostTools mkToolchain;
-  packages = { tools = hostTools; } // lib.listToAttrs (
-    map (t: lib.nameValuePair "toolchain-${t.board}-${t.subtarget}" (mkToolchain t)) targets
+  # The toolchain needs bubblewrap, so on macOS make builds it.
+  packages = { tools = hostTools; } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux (
+    lib.listToAttrs (
+      map (t: lib.nameValuePair "toolchain-${t.board}-${t.subtarget}" (mkToolchain t)) targets
+    )
   );
 }

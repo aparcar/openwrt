@@ -6,6 +6,7 @@
 { pkgs, lib }:
 let
   inherit (pkgs) stdenv;
+  inherit (stdenv.hostPlatform) isDarwin isLinux;
   static = pkgs.stdenvAdapters.makeStaticLibraries stdenv;
 
   fetch =
@@ -37,6 +38,8 @@ let
         enableParallelBuilding = true;
         patches = lib.optionals (builtins.pathExists (../tools + "/${name}/patches")) (patchesOf name);
       }
+      # Linux headers that the tools include
+      // lib.optionalAttrs isDarwin { NIX_CFLAGS_COMPILE = "-isystem ${../tools/include}"; }
       // args
       // {
         nativeBuildInputs = [ pkgs.zstd ] ++ args.nativeBuildInputs or [ ];
@@ -160,13 +163,13 @@ let
       src = fetch "mklibs_0.1.45.tar.xz" "dd92a904b3942566f713fe536cd77dd1a5cfc62243c0e0bc6bb5d866e37422f3";
       nativeBuildInputs = [ pkgs.autoreconfHook ];
       buildInputs = [ pkgs.python3 ];
-      CXXFLAGS = "-std=gnu++98";
+      CXXFLAGS = "-std=gnu++98" + lib.optionalString isDarwin " -I${../tools/mklibs/include}";
       installPhase = installBin "src/mklibs src/mklibs-copy src/mklibs-readelf/mklibs-readelf";
     })
     (tool "mtd-utils" {
       src = fetch "mtd-utils-2.3.1.tar.bz2" "03d9dc58ad10ea3549d9528f6b17a44d8944e18e96c0f31474f9f977078b83dc";
       nativeBuildInputs = with pkgs; [ autoreconfHook pkg-config ];
-      buildInputs = with pkgs; [ zlib libuuid xz ];
+      buildInputs = [ pkgs.zlib libuuid pkgs.xz ];
       configureFlags = [
         "--without-tests"
         "--without-crypto"
@@ -175,6 +178,10 @@ let
         "--without-lzo"
         "--with-lzma"
       ];
+      ${if isDarwin then "preConfigure" else null} = ''
+        export CFLAGS="-O2 -I${../tools/mtd-utils/include} -Dloff_t=off_t -D__BYTE_ORDER=BYTE_ORDER \
+          -include endian.h -DNO_NATIVE_SUPPORT -include fls.h"
+      '';
       buildFlags = [ "mkfs.jffs2" "ubinize" "mkfs.ubifs" ];
       installPhase = installBin "mkfs.jffs2 ubinize mkfs.ubifs";
     })
@@ -257,21 +264,45 @@ let
   rust = stdenv.mkDerivation (
     let
       version = "1.99.1";
-      host = "x86_64-unknown-linux-gnu";
+      host = stdenv.hostPlatform.rust.rustcTarget;
+      # include/rust-values.mk has the same hashes
+      hash =
+        {
+          x86_64-unknown-linux-gnu = {
+            rustc = "2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f";
+            cargo = "53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a";
+            rust-std = "109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958";
+            llvm-tools = "8429c5117debfb45c22cf2f97712ef00e0e94976c96cf92f661974a458ca7e84";
+          };
+          aarch64-unknown-linux-gnu = {
+            rustc = "acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25";
+            cargo = "5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0";
+            rust-std = "e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52";
+            llvm-tools = "cd1818058908c1c4e99bd2843fe103df255157454e16186ec9cc3b5b5823b39c";
+          };
+          aarch64-apple-darwin = {
+            rustc = "23948a0a9c162fd2952defb3fb0462c44e8fcfd1a4ab8a274a1e1bdb2cf810a3";
+            cargo = "685e563d94db1f003ffa5f5831439eec02569b9950b69867953c8213269c1eaf";
+            rust-std = "fe79d6ab5a0321de26463999d8c112b8ad3eafbcbcf822d66a2300b45dde1031";
+            llvm-tools = "b348db9d79666aee4b5e2ff4269029fffd16815cbd47f47018cd0b06e4f815f5";
+          };
+        }
+        .${host};
     in
     {
       pname = "openwrt-rust";
       inherit version;
-      srcs = [
-        (fetch "rustc-${version}-${host}.tar.xz" "2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f")
-        (fetch "cargo-${version}-${host}.tar.xz" "53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a")
-        (fetch "rust-std-${version}-${host}.tar.xz" "109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958")
-        (fetch "llvm-tools-${version}-${host}.tar.xz" "8429c5117debfb45c22cf2f97712ef00e0e94976c96cf92f661974a458ca7e84")
+      srcs = map (c: fetch "${c}-${version}-${host}.tar.xz" hash.${c}) [
+        "rustc"
+        "cargo"
+        "rust-std"
+        "llvm-tools"
+      ] ++ [
         (fetch "rust-src-${version}.tar.xz" "e485a88c45db546b73571df7bebfcb4454ba4fb552c492e25fc5b00eeb5bf22d")
       ];
       sourceRoot = ".";
-      nativeBuildInputs = [ pkgs.autoPatchelfHook ];
-      buildInputs = [ stdenv.cc.cc.lib pkgs.zlib ];
+      nativeBuildInputs = lib.optional isLinux pkgs.autoPatchelfHook;
+      buildInputs = lib.optionals isLinux [ stdenv.cc.cc.lib pkgs.zlib ];
       dontStrip = true;
       dontConfigure = true;
       dontBuild = true;
@@ -328,6 +359,18 @@ let
   libresslStatic =
     (pkgs.callPackages (pkgs.path + "/pkgs/by-name/li/libressl/default.nix") { buildShared = false; }).libressl_4_4;
   staticLib = p: p.override { stdenv = static; };
+  # nixpkgs has no package of its own for it on macOS
+  libuuid = if isLinux then pkgs.libuuid else pkgs.util-linux;
+  elfutilsStatic =
+    if isLinux then
+      staticLib (pkgs.elfutils.override { enableDebuginfod = false; })
+    else
+      import ./elfutils.nix {
+        inherit tool;
+        inherit (pkgs) zlib;
+        src = fetch "elfutils-0.197.tar.bz2" "1fdf525f22dcf796d99a99ba3ea00a1f7b1ae5421bc62e8443a708920b99b904";
+        nativeBuildInputs = [ autoconf automake libtool gnulib ] ++ (with pkgs; [ bison flex gnum4 pkg-config python3 ]);
+      };
   libraries = with pkgs; [
     zlib.static
     zlib.dev
@@ -339,7 +382,7 @@ let
     (staticLib libmpc)
     (staticLib isl)
     (staticLib libuuid)
-    (staticLib (elfutils.override { enableDebuginfod = false; }))
+    elfutilsStatic
     libresslStatic
     (staticLib lzo)
     (staticLib flex)
@@ -364,7 +407,8 @@ let
     inherit paths pathsToLink;
   };
 
-  programs = map lib.getBin (
+  # nixpkgs has no pahole and sparse for macOS, and elfutils is the one above.
+  programs = map lib.getBin (lib.filter (lib.meta.availableOn stdenv.hostPlatform) (
     with pkgs;
     [
       autoconf automake bc bison bzip2 ccache cmake cpio e2fsprogs elfutils
@@ -374,6 +418,7 @@ let
       xxhash xz zstd
       dosfstools
     ]
+  ) ++ lib.optional isDarwin elfutilsStatic
   );
 in
 pkgs.buildEnv {
@@ -408,7 +453,7 @@ pkgs.buildEnv {
     "/share/libtool"
   ];
   postBuild = ''
-    shared="$(find -L $out/lib -maxdepth 1 -name '*.so*' ! -name 'libfakeroot*')"
+    shared="$(find -L $out/lib -maxdepth 1 -name '*${if isDarwin then ".dylib" else ".so*"}' ! -name 'libfakeroot*')"
     [ -z "$shared" ] || { echo "shared libraries for the host: $shared"; exit 1; }
   '';
 }

@@ -5,11 +5,15 @@ on:
     paths:
       - 'include/**'
       - 'tools/**'
+      - 'nix/**'
+      - 'flake.*'
       - '.github/workflows/tools.yml'
   push:
     paths:
       - 'include/**'
       - 'tools/**'
+      - 'nix/**'
+      - 'flake.*'
       - '.github/workflows/tools.yml'
     branches-ignore:
       - master
@@ -23,5 +27,52 @@ concurrency:
 
 jobs:
   build-tools:
-    name: Build host tools for linux and macos based systems
-    uses: openwrt/actions-shared-workflows/.github/workflows/tools.yml@main
+    name: Build host tools on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Nix
+        run: |
+          curl -fsSL https://releases.nixos.org/nix/nix-2.35.4/install -o "$RUNNER_TEMP/install-nix"
+          sh "$RUNNER_TEMP/install-nix" --daemon --yes
+          echo 'experimental-features = nix-command flakes' | sudo tee -a /etc/nix/nix.conf
+          echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
+
+      - name: Build tools
+        run: |
+          rc=0
+          nix build -L --keep-going --out-link "$RUNNER_TEMP/tools" .#tools > "$RUNNER_TEMP/tools.log" 2>&1 || rc=$?
+          grep -A1 -E "^error: (Cannot build|builder for)" "$RUNNER_TEMP/tools.log" || true
+          [ $rc = 0 ] || tail -n 400 "$RUNNER_TEMP/tools.log"
+          exit $rc
+
+      - name: Prepare a case-sensitive volume
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil create -size 40g -type SPARSE -fs "Case-sensitive APFS" -volname OpenWrt "$RUNNER_TEMP/OpenWrt.sparseimage"
+          hdiutil attach "$RUNNER_TEMP/OpenWrt.sparseimage"
+          git clone --no-hardlinks . /Volumes/OpenWrt/openwrt
+          echo WORKDIR=/Volumes/OpenWrt/openwrt >> "$GITHUB_ENV"
+
+      - name: Install tools into the buildroot
+        run: |
+          cd "${WORKDIR:-.}"
+          nix develop -c make defconfig
+          nix develop -c make tools/compile V=s
+
+      - name: Upload log
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.os }}-log
+          path: ${{ runner.temp }}/tools.log
