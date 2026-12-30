@@ -346,7 +346,7 @@ let
     (staticLib libmpc)
     (staticLib isl)
     (staticLib libuuid)
-    (staticLib elfutils)
+    (staticLib (elfutils.override { enableDebuginfod = false; }))
     libresslStatic
     (staticLib lzo)
     (staticLib flex)
@@ -357,8 +357,12 @@ let
     for p in ${lib.concatMapStringsSep " " (p: toString (map (o: p.${o}) p.outputs)) libraries}; do
       [ ! -d $p/include ] || cp -rsf --no-preserve=mode $p/include/. $out/include/
       for f in $p/lib/*.a; do [ ! -e $f ] || ln -sf $f $out/lib/; done
-      for f in $p/lib/pkgconfig/*.pc; do [ ! -e $f ] || ln -sf $f $out/lib/pkgconfig/; done
+      # tools/pkgconf/files/pkg-config sets prefix_host to staging_dir/host
+      for f in $p/{lib,share}/pkgconfig/*.pc; do
+        [ ! -e $f ] || sed -E 's,/nix/store/[^/ ]+/(lib|include),''${prefix_host}/\1,g' $f > $out/lib/pkgconfig/''${f##*/}
+      done
     done
+    sed -i '1i prefix_host=/usr' $out/lib/pkgconfig/*.pc
   '';
 
   only = paths: pathsToLink: pkgs.buildEnv {
