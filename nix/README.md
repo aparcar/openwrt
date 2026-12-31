@@ -36,8 +36,12 @@ Limits:
   each kernel update.
 - A change in `include/`, `scripts/` or `config/`, or of the kernel patches of a
   target, rebuilds the prebuilt toolchain.
-- Only x86_64-linux build hosts. Some packages call `/bin/bash`, which NixOS does
-  not have.
+- Build hosts are x86_64 and ARM Linux, and Macs with Apple silicon. nixpkgs no
+  longer supports Intel Macs. Only x86_64 Linux has built complete images so far.
+- Some packages call `/bin/bash`, which NixOS does not have.
+- macOS needs the buildroot on a case-sensitive volume. The prebuilt toolchain is
+  for Linux only, `make` builds it on macOS. pahole and sparse are missing.
 - SDK and ImageBuilder archives do not work without Nix: they copy
   `staging_dir/host/bin`, which holds links into the Nix store.
-- Tested with one image, OpenWrt One (mediatek/filogic), not on the device.
+- Tested with the images of OpenWrt One (mediatek/filogic) and of all devices of
+  ath79/generic, not on a device.

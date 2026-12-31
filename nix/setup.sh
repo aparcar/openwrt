@@ -10,6 +10,8 @@ cd "$(dirname "$0")/.."
 
 die() { echo "$0: $*" >&2; exit 1; }
 
+[ "$(uname -s)" = Linux ] || \
+	die "the prebuilt toolchain is for Linux only, run make, which builds the toolchain itself"
 [ -f .config ] || die "no .config, run make menuconfig first"
 grep -q '^CONFIG_AUTOREMOVE=y' .config || \
 	die "set CONFIG_AUTOREMOVE=y, the names of the stamps depend on it"
