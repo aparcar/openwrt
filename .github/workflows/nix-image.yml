@@ -7,6 +7,8 @@ on:
       - 'flake.*'
       - 'toolchain/**'
       - 'target/linux/generic/hack-*/**'
+      - 'include/**'
+      - 'scripts/dl_github_archive.py'
       - '.github/workflows/nix-image.yml'
     branches-ignore:
       - master

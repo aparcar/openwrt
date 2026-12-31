@@ -37,7 +37,8 @@ Limits:
 - A change in `include/`, `scripts/` or `config/`, or of the kernel patches of a
   target, rebuilds the prebuilt toolchain.
 - Build hosts are x86_64 and ARM Linux, and Macs with Apple silicon. nixpkgs no
-  longer supports Intel Macs. Only x86_64 Linux has built complete images so far.
+  longer supports Intel Macs. On macOS no
+  complete image has been built yet.
 - Some packages call `/bin/bash`, which NixOS does not have.
 - macOS needs the buildroot on a case-sensitive volume. The prebuilt toolchain is
   for Linux only, `make` builds it on macOS. pahole and sparse are missing.
