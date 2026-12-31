@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  # a run per commit, each takes hours and shows only the first failure
-  group: ${{ github.workflow }}-${{ github.sha }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   image:
