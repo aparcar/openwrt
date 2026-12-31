@@ -97,10 +97,12 @@ jobs:
         run: |
           cd "${WORKDIR:-.}"
           df -h . || true
-          # make writes error.txt next to the log of what failed
-          find logs -name error.txt | while read -r f; do
-            for log in "${f%/*}"/*.txt; do
+          # make writes "ERROR: <directory> failed to build." into error.txt
+          find logs -name error.txt -exec sed -n 's/.*ERROR: \([^ ]*\) .*/\1/p' {} + | sort -u | while read -r dir; do
+            find "logs/$dir" -name '*.txt' | while read -r log; do
               echo "::group::$log"
+              grep -nE "error:|undefined reference|Undefined symbols" -A5 "$log" | head -n 80 || true
+              echo ...
               tail -n 150 "$log"
               echo "::endgroup::"
             done
