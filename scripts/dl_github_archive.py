@@ -132,6 +132,14 @@ class Path(object):
     @staticmethod
     def tar(path, subdir, into=None, ts=None):
         """Pack ``path`` into tarball ``into``."""
+        if sys.platform == 'darwin':
+            # The mode of symlinks is always 0777 on Linux, but depends on the
+            # umask on macOS
+            for root, dirs, files in os.walk(os.path.join(path, subdir)):
+                for name in dirs + files:
+                    name = os.path.join(root, name)
+                    if os.path.islink(name):
+                        os.lchmod(name, 0o777)
         # --sort=name requires a recent build of GNU tar
         args = ['tar', '--numeric-owner', '--owner=0', '--group=0', '--sort=name', '--mode=a-s']
         args += ['-C', path, '-cf', into, subdir]

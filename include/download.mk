@@ -58,9 +58,11 @@ define dl_pack
 endef
 
 # Normalise permission bits so the tarball does not depend on the umask or
-# on whether the download runs as root. Symlinks are skipped by chmod -R.
+# on whether the download runs as root. Symlinks are skipped by chmod -R. Their
+# mode is always 0777 on Linux, but depends on the umask on macOS.
 define dl_tar_pack
 	chmod -R a=rX,u+w $(2) && \
+	$(if $(filter Darwin,$(HOST_OS)),find $(2) -type l -exec chmod -h 777 {} + &&) \
 	$(TAR) --numeric-owner --owner=0 --group=0 --mode=a-s --sort=name \
 		$$$${TAR_TIMESTAMP:+--mtime="$$$$TAR_TIMESTAMP"} -c $(2) | $(call dl_pack,$(1))
 endef
