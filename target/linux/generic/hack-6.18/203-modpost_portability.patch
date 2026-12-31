@@ -1,0 +1,20 @@
+Subject: [PATCH] modpost: fix build on macOS hosts
+
+strchrnul() is a GNU extension that macOS has since version 15.4 only.
+strcspn() is part of standard C and finds the same place.
+
+---
+ scripts/mod/modpost.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+--- a/scripts/mod/modpost.c
++++ b/scripts/mod/modpost.c
+@@ -1723,7 +1723,7 @@
+ 		return false;
+ 
+ 	for (namespace += strlen(prefix); *namespace; namespace = sep) {
+-		sep = strchrnul(namespace, ',');
++		sep = namespace + strcspn(namespace, ",");
+ 		len = sep - namespace;
+ 
+ 		glob = false;

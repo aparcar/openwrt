@@ -6,6 +6,7 @@ on:
       - 'nix/**'
       - 'flake.*'
       - 'toolchain/**'
+      - 'target/linux/generic/hack-*/**'
       - '.github/workflows/nix-image.yml'
     branches-ignore:
       - master
@@ -88,7 +89,8 @@ jobs:
       - name: Build image
         run: |
           cd "${WORKDIR:-.}"
-          nix develop -c bash -c 'make -j$(nproc)'
+          # go on after an error, to see all of them
+          nix develop -c bash -c 'make -k -j$(nproc)'
           cat bin/targets/mediatek/filogic/sha256sums
           ls -l bin/targets/mediatek/filogic
 
