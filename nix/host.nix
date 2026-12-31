@@ -27,6 +27,17 @@ let
         ]
         # rules.mk calls gtrue and gfalse on macOS
         ++ lib.optional stdenv.hostPlatform.isDarwin coreutils-prefixed
+        # nixpkgs also puts the compiler itself, which can not link programs, in
+        # PATH as aarch64-unknown-linux-gnu-gcc. config.guess gives the same name
+        # on ARM, so configure of GCC takes it. The one for x86_64 has "pc".
+        ++ lib.optional (stdenv.hostPlatform.isLinux && stdenv.hostPlatform.isAarch64) (
+          runCommand "openwrt-cc-names" { } ''
+            mkdir -p $out/bin
+            for tool in gcc g++ c++ cpp; do
+              ln -s ${stdenv.cc}/bin/$tool $out/bin/${stdenv.hostPlatform.config}-$tool
+            done
+          ''
+        )
       );
     })
     pkgs.ncurses
