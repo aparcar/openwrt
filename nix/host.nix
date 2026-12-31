@@ -25,14 +25,8 @@ let
           gnugrep gnumake gnused gnutar gzip patch perl pkg-config python3
           rsync unzip util-linux wget which xz
         ]
-        # rules.mk calls these on macOS
-        ++ lib.optional stdenv.hostPlatform.isDarwin (
-          runCommand "openwrt-coreutils-g" { } ''
-            mkdir -p $out/bin
-            ln -s ${coreutils}/bin/true $out/bin/gtrue
-            ln -s ${coreutils}/bin/false $out/bin/gfalse
-          ''
-        )
+        # rules.mk calls gtrue and gfalse on macOS
+        ++ lib.optional stdenv.hostPlatform.isDarwin coreutils-prefixed
       );
     })
     pkgs.ncurses

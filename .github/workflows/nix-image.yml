@@ -1,0 +1,114 @@
+name: Build an image with Nix
+
+on:
+  push:
+    paths:
+      - 'nix/**'
+      - 'flake.*'
+      - 'toolchain/**'
+      - '.github/workflows/nix-image.yml'
+    branches-ignore:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Build an image on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04-arm
+          - macos-latest
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Nix
+        run: |
+          curl -fsSL https://releases.nixos.org/nix/nix-2.35.4/install -o "$RUNNER_TEMP/install-nix"
+          sh "$RUNNER_TEMP/install-nix" --daemon --yes
+          echo 'experimental-features = nix-command flakes' | sudo tee -a /etc/nix/nix.conf
+          echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
+
+      - name: Restore sources
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/nix-sources
+          key: nix-sources-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nix-sources-${{ matrix.os }}-
+
+      - name: Restore downloads
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/dl
+          key: dl-image-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: dl-image-${{ matrix.os }}-
+
+      - name: Build tools
+        run: |
+          cache="$RUNNER_TEMP/nix-sources"
+          if [ -f "$cache/nix-cache-info" ]; then
+            sudo "$(command -v nix)" copy --all --no-check-sigs --from "file://$cache"
+          fi
+          nix build --out-link "$RUNNER_TEMP/tools" .#tools
+
+      - name: Prepare a case-sensitive volume
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil create -size 40g -type SPARSE -fs "Case-sensitive APFS" -volname OpenWrt "$RUNNER_TEMP/OpenWrt.sparseimage"
+          hdiutil attach "$RUNNER_TEMP/OpenWrt.sparseimage"
+          git clone --no-hardlinks . /Volumes/OpenWrt/openwrt
+          echo WORKDIR=/Volumes/OpenWrt/openwrt >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: |
+          cd "${WORKDIR:-.}"
+          mkdir -p "$RUNNER_TEMP/dl"
+          printf '%s\n' CONFIG_TARGET_mediatek=y CONFIG_TARGET_mediatek_filogic=y \
+            CONFIG_TARGET_mediatek_filogic_DEVICE_openwrt_one=y CONFIG_DEVEL=y \
+            CONFIG_AUTOREMOVE=y CONFIG_BUILD_LOG=y \
+            CONFIG_DOWNLOAD_FOLDER=\"$RUNNER_TEMP/dl\" > .config
+          nix develop -c make defconfig
+          grep CONFIG_TARGET_mediatek_filogic_DEVICE_openwrt_one=y .config
+
+      - name: Build toolchain
+        run: |
+          cd "${WORKDIR:-.}"
+          nix develop -c bash -c 'make -j$(nproc) tools/compile toolchain/compile'
+
+      - name: Build image
+        run: |
+          cd "${WORKDIR:-.}"
+          nix develop -c bash -c 'make -j$(nproc)'
+          cat bin/targets/mediatek/filogic/sha256sums
+          ls -l bin/targets/mediatek/filogic
+
+      - name: Print the logs of failed packages
+        if: failure()
+        run: |
+          cd "${WORKDIR:-.}"
+          df -h . || true
+          # make writes error.txt next to the log of what failed
+          find logs -name error.txt | while read -r f; do
+            for log in "${f%/*}"/*.txt; do
+              echo "::group::$log"
+              tail -n 150 "$log"
+              echo "::endgroup::"
+            done
+          done
+
+      - name: Save downloads
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/dl
+          key: dl-image-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
