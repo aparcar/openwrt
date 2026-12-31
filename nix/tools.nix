@@ -9,16 +9,18 @@ let
   inherit (stdenv.hostPlatform) isDarwin isLinux;
   static = pkgs.stdenvAdapters.makeStaticLibraries stdenv;
 
-  fetch =
-    file: sha256:
+  fetchFrom =
+    mirrors: file: sha256:
     pkgs.fetchurl {
       name = lib.strings.sanitizeDerivationName file;
-      urls = map (m: "${m}/${file}") [
-        "https://sources.cdn.openwrt.org"
-        "https://sources.openwrt.org"
-      ];
+      urls = map (m: "${m}/${file}") mirrors;
       inherit sha256;
     };
+  mirrors = [
+    "https://sources.cdn.openwrt.org"
+    "https://sources.openwrt.org"
+  ];
+  fetch = fetchFrom mirrors;
 
   patchesOf =
     name:
@@ -26,6 +28,13 @@ let
       dir = ../tools + "/${name}/patches";
     in
     map (f: dir + "/${f}") (lib.naturalSort (lib.attrNames (builtins.readDir dir)));
+
+  # Many of the tools call gcc, which is clang on macOS.
+  gccNames = pkgs.runCommand "openwrt-gcc-names" { } ''
+    mkdir -p $out/bin
+    ln -s ${stdenv.cc}/bin/cc $out/bin/gcc
+    ln -s ${stdenv.cc}/bin/c++ $out/bin/g++
+  '';
 
   # A tool that nixpkgs lacks. The host compiler gets no hardening flags, as
   # these tools are not written for them.
@@ -42,7 +51,7 @@ let
       // lib.optionalAttrs isDarwin { NIX_CFLAGS_COMPILE = "-isystem ${../tools/include}"; }
       // args
       // {
-        nativeBuildInputs = [ pkgs.zstd ] ++ args.nativeBuildInputs or [ ];
+        nativeBuildInputs = [ pkgs.zstd ] ++ lib.optional isDarwin gccNames ++ args.nativeBuildInputs or [ ];
       }
     );
   installBin = files: ''
@@ -99,6 +108,8 @@ let
     src = fetch "u-boot-2026.10.tar.bz2" "3f856da3cbbc93af51ff95fde18588a348b4a26723b01d9841e999d988481015";
     nativeBuildInputs = with pkgs; [ bison flex bc pkg-config ];
     postPatch = "patchShebangs scripts tools";
+    # imagetool.h defines variables on macOS
+    ${if isDarwin then "NIX_CFLAGS_COMPILE" else null} = "-isystem ${../tools/include} -fcommon";
     configurePhase = ''
       make tools-only_defconfig
       scripts/config --file .config --disable TOOLS_KWBIMAGE \
@@ -206,6 +217,8 @@ let
     (tool "7z" {
       src = fetch "7z2606-src.tar.xz" "a4e374c8f864f51df48c2cfd0e1413ec3b2ea030deae852d6a655402ebb61ac4";
       sourceRoot = ".";
+      # macOS can not bind threads to a CPU
+      ${if isDarwin then "postPatch" else null} = "sed -i '/^ *pthread_setaffinity_np/d' C/Threads.c";
       preBuild = "cd CPP/7zip/Bundles/Alone7z";
       makefile = "makefile.gcc";
       installPhase = installBin "_o/7zr";
@@ -234,6 +247,12 @@ let
     })
     (tool "elftosb" {
       src = fetch "elftosb-10.12.01.tar.gz" "77bb6981620f7575b87d136d94c7daa88dd09195959cc75fc18b138369ecd42b";
+      # the makefile knows only Linux and Cygwin, and gcc does not link libc++
+      ${if isDarwin then "postPatch" else null} = ''
+        sed -i -E -e 's/^\tgcc (\$\{OBJ)/\t''${CXX} \1/' -e '/^\.cpp\.o/,/gcc/s/gcc/''${CXX}/' makefile.rules
+        sed -i -E 's/(operator ?== ?\(const MemoryRegion ?& ?other\))/\1 const/' common/StExecutableImage.{h,cpp}
+      '';
+      ${if isDarwin then "makeFlags" else null} = [ "UNAMES=Linux" "LIBS=-lm" ];
       installPhase = installBin "bld/linux/elftosb";
     })
     (tool "sdimage" {
@@ -259,12 +278,13 @@ let
     })
   ];
 
-  # The mirror of static.rust-lang.org on the OpenWrt server. rustc finds its
+  # The OpenWrt mirror has only the files for x86_64 Linux. rustc finds its
   # sysroot next to the file the link in staging_dir points to.
   rust = stdenv.mkDerivation (
     let
       version = "1.99.1";
       host = stdenv.hostPlatform.rust.rustcTarget;
+      fetchRust = fetchFrom ([ "https://static.rust-lang.org/dist" ] ++ mirrors);
       # include/rust-values.mk has the same hashes
       hash =
         {
@@ -292,13 +312,13 @@ let
     {
       pname = "openwrt-rust";
       inherit version;
-      srcs = map (c: fetch "${c}-${version}-${host}.tar.xz" hash.${c}) [
+      srcs = map (c: fetchRust "${c}-${version}-${host}.tar.xz" hash.${c}) [
         "rustc"
         "cargo"
         "rust-std"
         "llvm-tools"
       ] ++ [
-        (fetch "rust-src-${version}.tar.xz" "e485a88c45db546b73571df7bebfcb4454ba4fb552c492e25fc5b00eeb5bf22d")
+        (fetchRust "rust-src-${version}.tar.xz" "e485a88c45db546b73571df7bebfcb4454ba4fb552c492e25fc5b00eeb5bf22d")
       ];
       sourceRoot = ".";
       nativeBuildInputs = lib.optional isLinux pkgs.autoPatchelfHook;

@@ -48,13 +48,49 @@ jobs:
           echo 'experimental-features = nix-command flakes' | sudo tee -a /etc/nix/nix.conf
           echo /nix/var/nix/profiles/default/bin >> "$GITHUB_PATH"
 
+      # The OpenWrt mirror can take an hour for them
+      - name: Restore sources
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/nix-sources
+          key: nix-sources-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: nix-sources-${{ matrix.os }}-
+
       - name: Build tools
         run: |
+          cache="$RUNNER_TEMP/nix-sources"
+          if [ -f "$cache/nix-cache-info" ]; then
+            sudo "$(command -v nix)" copy --all --no-check-sigs --from "file://$cache"
+          fi
+          log="$RUNNER_TEMP/tools.log"
           rc=0
-          nix build -L --keep-going --out-link "$RUNNER_TEMP/tools" .#tools > "$RUNNER_TEMP/tools.log" 2>&1 || rc=$?
-          grep -A1 -E "^error: (Cannot build|builder for)" "$RUNNER_TEMP/tools.log" || true
-          [ $rc = 0 ] || tail -n 400 "$RUNNER_TEMP/tools.log"
+          nix build -L --keep-going --out-link "$RUNNER_TEMP/tools" .#tools > "$log" 2>&1 || rc=$?
+          if [ $rc != 0 ]; then
+            tail -n 60 "$log"
+            grep -aoE "Cannot build '[^']+" "$log" | cut -d"'" -f2 | sort -u | while read -r drv; do
+              echo "::group::$drv"
+              nix log "$drv" 2>/dev/null | tail -n 100 || true
+              echo "::endgroup::"
+            done
+          fi
           exit $rc
+
+      - name: Collect sources
+        if: always()
+        run: |
+          drv="$(nix path-info --derivation .#tools)"
+          nix-store -q --requisites --include-outputs "$drv" | grep -v '\.drv$' > "$RUNNER_TEMP/paths"
+          nix path-info --json --json-format 1 --stdin < "$RUNNER_TEMP/paths" 2>/dev/null |
+            jq -r 'to_entries[] | select(.value != null and .value.ultimate and .value.ca != null) | .key' > "$RUNNER_TEMP/sources" || true
+          wc -l < "$RUNNER_TEMP/sources"
+          nix copy --to "file://$RUNNER_TEMP/nix-sources?compression=none" --stdin < "$RUNNER_TEMP/sources"
+
+      - name: Save sources
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/nix-sources
+          key: nix-sources-${{ matrix.os }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Prepare a case-sensitive volume
         if: runner.os == 'macOS'
