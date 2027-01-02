@@ -12,7 +12,6 @@ PKG_MAINTAINER:=Eneas U de Queiroz <cotequeiroz@gmail.com>
 include $(INCLUDE_DIR)/package.mk
 include $(INCLUDE_DIR)/cmake.mk
 
-CMAKE_INSTALL:=1
 ifeq ($(BUILD_VARIANT),mbedtls)
   CMAKE_OPTIONS+=-DUSE_MBEDTLS=1
 else ifeq ($(BUILD_VARIANT),wolfssl)

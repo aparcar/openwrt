@@ -2,7 +2,6 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=jboot-tools
 PKG_RELEASE:=1
-CMAKE_INSTALL:=1
 PKG_FLAGS:=nonshared
 
 include $(INCLUDE_DIR)/package.mk
