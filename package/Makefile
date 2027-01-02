@@ -182,7 +182,7 @@ endif
 $(curdir)/index: FORCE
 	@echo Generating package index...
 ifneq ($(CONFIG_USE_APK),)
-	@for d in $(PACKAGE_SUBDIRS); do \
+	@for d in $(PACKAGE_SUBDIRS) $(if $(CONFIG_DEVPKGS),$(DEVPKG_SUBDIRS)); do \
 		set -e; \
 		mkdir -p $$d; \
 		cd $$d || continue; \
